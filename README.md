@@ -124,6 +124,15 @@ additionally subscribes a set of read-only event handlers that log
 window/workspace transitions — useful when reporting a bug, noisy
 otherwise.
 
+### Debugging
+
+hyprdeck writes through Hyprland's Lua logger. Follow Lua log messages in
+real time with:
+
+```sh
+script -qfec 'hyprctl rollinglog -f' /dev/null | grep --line-buffered -iF '[Lua]'
+```
+
 ### Hyprland settings
 
 hyprdeck only works well when a couple of Hyprland options are set the
