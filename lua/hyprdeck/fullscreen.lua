@@ -33,12 +33,16 @@ M.cascade_pending_workspace = nil
 ---@type table<integer, table<string, true>>
 M.per_workspace = {}
 
----Return true if `workspace` currently has at least one fullscreen window
----tracked in per_workspace.
+---Return true if `workspace` currently has at least one fullscreen window,
+---detected via either the native `workspace.has_fullscreen` property OR
+---the plugin's per_workspace tracker. Using both sources covers both
+---fresh-start detection (native) and in-flight tracking (per_workspace),
+---preventing a stale Lua state from missing fullscreen windows.
 ---@param workspace HL.Workspace|nil
 ---@return boolean
 function M.workspace_has_fullscreen(workspace)
     if workspace == nil then return false end
+    if workspace.has_fullscreen == true then return true end
     local set = M.per_workspace[workspace.id]
     if set == nil then return false end
     for _ in pairs(set) do return true end

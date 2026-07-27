@@ -12,6 +12,7 @@ local utils = require("hyprdeck.utils")
 local window = require("hyprdeck.window")
 local workspace = require("hyprdeck.workspace")
 local group = require("hyprdeck.group")
+local regroup = require("hyprdeck.regroup")
 local hyprsplit = require("hyprdeck.hyprsplit")
 
 local M = { dsp = { window = {} } }
@@ -213,7 +214,33 @@ function M.dsp.window.move(args)
                     tostring(target_monitor), tostring(follow), utils.describe_window(w))
             end
 
-            hl.dispatch(hl.dsp.window.move(dispatch_args))
+            -- Capture the source before moving so a successful no-op does not
+            -- bootstrap a new group on the source workspace.
+            local source_workspace = w.workspace
+
+            -- `hl.dispatch` calls the Lua dispatcher synchronously. When it
+            -- returns, Hyprland has completed moveToWorkspace, including the
+            -- window's workspace/monitor updates and layout-target placement.
+            -- Reading `w.workspace` below therefore yields the destination,
+            -- rather than a queued or stale source workspace.
+            local result = hl.dispatch(hl.dsp.window.move(dispatch_args))
+
+            if result and result.ok then
+                local destination_workspace = w.workspace
+                if destination_workspace ~= nil and destination_workspace ~= source_workspace then
+                    -- `group_on_movetoworkspace` remains necessary for the
+                    -- normal case: it joins the moved window to an existing
+                    -- destination group. It deliberately cannot bootstrap an
+                    -- empty workspace, though: Hyprland requires exactly one
+                    -- pre-existing visible window which is already grouped.
+                    -- Create that first, one-member group explicitly here.
+                    regroup.ensure_first_window_is_group(w)
+                end
+            else
+                log.debug("dsp.window.move: native %s dispatch failed for %s",
+                    target_workspace and "workspace" or "monitor",
+                    utils.describe_window(w))
+            end
             return
         end
 

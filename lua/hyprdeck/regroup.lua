@@ -22,6 +22,11 @@ local M = {}
 function M.ensure_first_window_is_group(w)
     log.debug("regroup.ensure_first_window_is_group: %s", utils.describe_window(w))
 
+    if w == nil then
+        log.debug("  no window, skipping")
+        return
+    end
+
     if not window.is_tiled(w) then
         log.debug("  not a tile candidate, skipping")
         return
@@ -35,6 +40,11 @@ function M.ensure_first_window_is_group(w)
     local ws = w.workspace
     if ws == nil then
         log.info("Window has no workspace: %s", utils.describe_window(w))
+        return
+    end
+
+    if ws.special then
+        log.debug("  ws %s is special, skipping", tostring(ws.id))
         return
     end
 
@@ -76,6 +86,11 @@ end
 function M.regroup_workspace(ws)
     if ws == nil then
         log.debug("regroup.regroup_workspace: called with nil workspace")
+        return
+    end
+
+    if ws.special then
+        log.debug("regroup.regroup_workspace: ws=%s is special, skipping", tostring(ws.id))
         return
     end
 
