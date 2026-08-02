@@ -129,11 +129,12 @@ end
 ---Three modes selected by args (mutually exclusive, EXACTLY ONE required):
 ---  * `{ direction = ... }`: group-aware reorder + cross-group merge.
 ---      Within group: hl.dsp.group.move_window (forward/backward by 1).
----      Across groups: hl.dsp.window.move with into_or_create_group; if
----      that silently no-ops AND no neighbor exists on the same workspace,
----      eject from the current group instead so the window stays on this
----      monitor (instead of being sucked into an adjacent monitor's group
----      by Hyprland's `binds.window_direction_monitor_fallback`).
+---      Across groups: hl.dsp.window.move with into_or_create_group. With no
+---      local candidate, or when an attempted merge leaves a grouped window's
+---      membership unchanged, eject that edge member into a standalone tile
+---      (unless it is the sole member of its group — eject has no meaningful
+---      effect on a singleton). This is intentional edge-move behavior, not
+---      error recovery.
 ---  * `{ workspace = sel, follow? = bool }`: eject from group first, then
 ---      hl.dsp.window.move with workspace selector. The selector is run
 ---      through hyprsplit translation when hyprsplit is loaded so that
@@ -272,13 +273,23 @@ function M.dsp.window.move(args)
             }))
             local after_sig = group.membership_signature(w)
             if before_sig ~= nil and before_sig == after_sig then
+                -- A directional edge move that cannot produce a new group
+                -- intentionally detaches the active edge member. Treating
+                -- this as a standalone-tile move keeps the binding useful at
+                -- a group boundary; it is not a recovery from an error.
                 log.debug("  into_or_create_group no-op detected, ejecting instead")
                 group.eject(w)
             end
         else
-            log.debug("  no neighbor in %s, eject only", direction)
-            if w.group ~= nil then
+            -- At a group edge with no directional candidate, detach the
+            -- active member into its own tile (multi-member groups only;
+            -- eject on a singleton is a no-op). This gives the directional
+            -- binding a useful edge action instead of silently doing nothing.
+            if size ~= nil and size > 1 then
+                log.debug("  no neighbor in %s, ejecting edge member", direction)
                 group.eject(w)
+            else
+                log.debug("  no neighbor in %s, singleton or ungrouped; leaving untouched", direction)
             end
         end
     end

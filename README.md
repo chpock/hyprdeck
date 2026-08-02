@@ -31,10 +31,10 @@ except in three cases that are otherwise painful to script:
   cycle through tabs; at the edge they fall through to spatial focus
   (so you cross over to the neighbouring monitor as usual).
 - **Group-aware horizontal move.** Inside a group, `left`/`right` reorder
-  the current tab. At the edge they merge into the adjacent group; if no
-  neighbour exists on the same monitor, the window is ejected from its
-  current group instead of being yanked onto another monitor by
-  `binds:window_direction_monitor_fallback`.
+  the current tab. At the edge they attempt a native directional merge when
+  a tiled neighbour exists on the same workspace. If no such neighbour
+  exists, or the group membership remains unchanged, the active member is
+  ejected from a multi-member group; a sole member stays unchanged.
 - **Eject-before-move.** Moving a window to another workspace or monitor
   first removes it from its group, so the receiving workspace doesn't end
   up with a foreign tab welded to its deck.
@@ -292,10 +292,11 @@ using `hl.dsp.window.move` directly.
 Exactly one of `direction` / `workspace` / `monitor` is required.
 
 - `{ direction = "left" | "right" | "up" | "down" }` — group-aware move.
-  Within the group, reorders by one slot. At the edge, tries to merge
-  into the neighbour group; if Hyprland reports no change AND no tiled
-  neighbour exists on the same workspace, the window is ejected from
-  its current group so it stays on the current monitor.
+  Within the group, reorders by one slot. At the edge, attempts a native
+  directional merge when a tiled neighbour exists on the same workspace.
+  With no such neighbour, or if group membership remains unchanged, the
+  active member is ejected from a multi-member group; a sole member stays
+  unchanged.
 - `{ workspace = sel, follow? = bool }` — eject from the current group,
   then `hl.dsp.window.move` to `sel`. `sel` is run through hyprsplit
   translation when hyprsplit is loaded.
