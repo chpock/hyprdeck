@@ -1,3 +1,5 @@
+
+
 # hyprdeck
 
 A small Lua library for [Hyprland](https://github.com/hyprwm/hyprland) that
@@ -24,8 +26,9 @@ fullscreen window is "frozen" — hyprdeck won't touch its groups until the
 window leaves fullscreen.
 
 On top of that, hyprdeck ships replacements for Hyprland's `focus` and
-`window.move` dispatchers. They behave like the originals everywhere
-except in three cases that are otherwise painful to script:
+`window.move` dispatchers. The `focus` replacement behaves like the
+original everywhere; the `window.move` replacement implements only the
+move-related cases below, which are otherwise painful to script:
 
 - **Group-aware horizontal focus.** Inside a multi-tab group, `left`/`right`
   cycle through tabs; at the edge they fall through to spatial focus
