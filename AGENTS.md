@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Single-purpose Lua plugin for Hyprland's embedded Lua API (≥ v0.55.0). The
+Single-purpose Lua plugin for Hyprland's embedded Lua API (≥ v0.56.0). The
 `README.md` is the authoritative user-facing spec — read it once before
 changing semantics.
 

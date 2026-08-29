@@ -9,7 +9,8 @@
 --   lua/hyprdeck/workspace.lua   — workspace queries (tiled_windows, has_neighbor)
 --   lua/hyprdeck/group.lua       — group operations (eject, position_in_group, ...)
 --   lua/hyprdeck/hyprsplit.lua   — hyprsplit detection + ws translation
---   lua/hyprdeck/fullscreen.lua  — fullscreen state tracking (Strategy D)
+--   lua/hyprdeck/fullscreen.lua  — fullscreen freeze + close-cascade reducer
+--   lua/hyprdeck/coordinator.lua — settled event-batch reconciliation
 --   lua/hyprdeck/regroup.lua     — ensure/regroup/regroup_all_workspaces (internal)
 --   lua/hyprdeck/dispatchers.lua — dsp.focus, dsp.window.move
 --   lua/hyprdeck/events.lua      — production event subscriptions

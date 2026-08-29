@@ -14,8 +14,8 @@ local M = {}
 ---
 ---When a new window is opened this turns it into a (one-member) group iff
 ---it is tiled, not already grouped, has a workspace, the workspace isn't
----frozen by a fullscreen window, AND it is the only tiled window on that
----workspace. Subsequent windows then auto-merge into the group via
+---frozen by fullscreen or an unsettled event batch, AND it is the only tiled
+---window on that workspace. Subsequent windows then auto-merge into the group via
 ---Hyprland's `group.auto_group` combined with regroup_workspace called
 ---from the window.open handler.
 ---@param w HL.Window|nil
@@ -48,8 +48,10 @@ function M.ensure_first_window_is_group(w)
         return
     end
 
-    if fullscreen.workspace_has_fullscreen(ws) then
-        log.debug("  ws %s has fullscreen window, skipping (workspace frozen)",
+    if fullscreen.workspace_is_frozen(ws) then
+        -- A pending event batch is as unsafe as native fullscreen: either can
+        -- still change before Hyprland returns from the originating operation.
+        log.debug("  ws %s is fullscreen or unsettled, skipping (workspace frozen)",
             tostring(ws.id))
         return
     end
@@ -81,7 +83,7 @@ end
 ---    no-op). Hidden workspaces self-heal lazily via workspace.active.
 ---
 ---No-op when workspace == nil, the workspace has no tiled windows, or the
----workspace is frozen by a fullscreen window.
+---workspace is frozen by fullscreen or an unsettled event batch.
 ---@param ws HL.Workspace|nil
 function M.regroup_workspace(ws)
     if ws == nil then
@@ -100,8 +102,11 @@ function M.regroup_workspace(ws)
         tostring(ws.visible),
         tostring(ws.active))
 
-    if fullscreen.workspace_has_fullscreen(ws) then
-        log.debug("regroup.regroup_workspace: ws=%s has fullscreen window, skipping (workspace frozen)",
+    if fullscreen.workspace_is_frozen(ws) then
+        -- Never merge against a transient window list. In particular, an
+        -- unmapping fullscreen window is still reported as tiled for part of
+        -- CWindow::unmapWindow(), which created the original regression.
+        log.debug("regroup.regroup_workspace: ws=%s is fullscreen or unsettled, skipping (workspace frozen)",
             tostring(ws.id))
         return
     end

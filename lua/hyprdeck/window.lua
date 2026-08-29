@@ -37,9 +37,8 @@ end
 
 ---Return true if `w` already belongs to a tab group.
 ---
----Detection is intentionally defensive against minor API drift: it accepts
----either the modern `window.group` userdata or the older `window.grouped`
----array shape.
+---Hyprland v0.56 exposes group membership through one authoritative HL.Group
+---object. Using only that object avoids maintaining ambiguous legacy shapes.
 ---@param w HL.Window|nil
 ---@return boolean
 function M.is_grouped(w)
@@ -47,15 +46,7 @@ function M.is_grouped(w)
         return false
     end
 
-    if w.group ~= nil then
-        return true
-    end
-
-    if type(w.grouped) == "table" and #w.grouped > 0 then
-        return true
-    end
-
-    return false
+    return w.group ~= nil
 end
 
 ---Return true if the window pointer is still valid (not an expired stale

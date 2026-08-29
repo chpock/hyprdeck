@@ -6,8 +6,8 @@ rest sit behind it as tabs. Think monocle layout, but with the tab strip
 on top and keybinds to flip between cards, reorder them, and throw them at
 other workspaces or monitors.
 
-It is built on Hyprland's Lua API (added in `v0.55.0`) and is loaded from
-your `hyprland.lua` like any other Lua plugin.
+It is built on Hyprland's Lua group/fullscreen API from `v0.56.0` and is
+loaded from your `hyprland.lua` like any other Lua plugin.
 
 ## What it does
 
@@ -21,7 +21,14 @@ get merged into the group on open. Workspaces that were created while
 hidden are reconciled the first time they become visible. Floating and
 fullscreen windows are left alone, and a workspace that contains a
 fullscreen window is "frozen" — hyprdeck won't touch its groups until the
-window leaves fullscreen.
+window leaves fullscreen. A grouped window keeps its membership and tab
+position while fullscreen; a standalone fullscreen window is considered for
+grouping only after it returns to tiled state.
+
+Production events are reconciled after their compositor transaction settles,
+not from inside the event callback. This matters when a fullscreen window is
+closing: it prevents an already-closing standalone window from being inserted
+into a group and becoming an artificial `nextInGroup` fullscreen successor.
 
 On top of that, hyprdeck ships replacements for Hyprland's `focus` and
 `window.move` dispatchers. They behave like the originals everywhere
@@ -41,7 +48,7 @@ except in three cases that are otherwise painful to script:
 
 ## Requirements
 
-- Hyprland `>= v0.55.0` (Lua API).
+- Hyprland `>= v0.56.0` (stable window selectors and group/fullscreen API).
 
 ## Installation
 
@@ -210,11 +217,11 @@ hl.config({
   },
 
   misc = {
-    -- Recommended. Without this, closing a fullscreen window forces the
-    -- next active window into fullscreen — which for a tab group means
-    -- the whole group goes fullscreen and the strip vanishes. hyprdeck
-    -- also suppresses that cascade internally, but turning the option
-    -- off avoids the brief glitch.
+    -- Recommended. This prevents native fullscreen retention for ordinary
+    -- standalone successors. Hyprland still transfers fullscreen to a
+    -- grouped nextInGroup regardless of this option; after the close event
+    -- settles, hyprdeck identifies that grouped inheritance and explicitly
+    -- unsets it without removing or re-inserting any group member.
     exit_window_retains_fullscreen = false,
   },
 })

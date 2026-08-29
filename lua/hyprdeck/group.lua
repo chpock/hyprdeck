@@ -7,6 +7,45 @@ local utils = require("hyprdeck.utils")
 
 local M = {}
 
+---Return the stable id Hyprland v0.56 will choose as `nextInGroup` for `w`.
+---unmapWindow() scans global focus history from newest to oldest and picks the
+---first mapped member other than the source. `focus_history_id` exposes that
+---same order to Lua (zero is newest), so selecting the smallest non-negative id
+---reproduces the C++ choice without retaining history or window userdata.
+---There is intentionally no legacy `window.grouped` fallback because hyprdeck
+---now requires the authoritative v0.56 HL.Group API.
+---@param w HL.Window
+---@return integer|nil
+function M.next_in_group_id(w)
+    if w.group == nil then
+        return nil
+    end
+
+    local members = w.group.members
+    if type(members) ~= "table" or #members < 2 then
+        -- A singleton cannot take Hyprland's candidate==nextInGroup branch;
+        -- validating the API shape here also keeps close ingestion non-throwing.
+        return nil
+    end
+
+    local candidate_id = nil
+    local candidate_history_id = nil
+    for _, member in ipairs(members) do
+        if member ~= nil
+            and member.stable_id ~= w.stable_id
+            and member.mapped
+            and member.focus_history_id ~= nil
+            and member.focus_history_id >= 0
+            and (candidate_history_id == nil or member.focus_history_id < candidate_history_id)
+        then
+            candidate_id = member.stable_id
+            candidate_history_id = member.focus_history_id
+        end
+    end
+
+    return candidate_id
+end
+
 ---Locate `w` inside its group's member list. Identity is matched by
 ---`.address` (string, stable and unique).
 ---@param w HL.Window|nil

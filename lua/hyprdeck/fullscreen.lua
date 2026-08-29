@@ -1,93 +1,254 @@
--- hyprdeck.fullscreen — Strategy D state tracking.
+-- hyprdeck.fullscreen — fullscreen freeze and close-cascade reducer.
 --
--- Two pieces of state:
---
---   per_workspace : ws_id -> set of fullscreen window addresses on that ws
---                   (used by regroup.* to FREEZE a workspace — skip
---                    bootstrap/merge while it contains a fullscreen window)
---
---   cascade_pending_workspace : ws_id awaiting an unwanted fullscreen
---                   cascade after a fullscreen+grouped window was closed
---                   (the events handler suppresses the next window.fullscreen
---                    in that workspace by toggling fullscreen back off)
---
--- Both are module-level state for simplicity. reset_state() clears them on
--- config.reloaded.
+-- Hyprland v0.56 exposes stable window ids, complete group membership, and a
+-- FullscreenController-backed workspace.has_fullscreen property. That lets this
+-- module keep only primitive causal records instead of mirroring compositor
+-- fullscreen state or retaining HL userdata. A close record captures the group
+-- before Hyprland removes its source; a later matching fullscreen event can then
+-- be identified as native next-in-group inheritance and explicitly unset after
+-- the whole event batch settles.
 
 local log = require("hyprdeck.log")
+local group = require("hyprdeck.group")
 
 local M = {}
 
----Workspace id currently expected to receive an unwanted fullscreen
----cascade from the next group member after a fullscreen+grouped window
----was closed. Set in the window.close handler; cleared either by the
----suppression branch in window.fullscreen or by window.destroy (meaning
----the cascade never fired).
----@type integer|nil
-M.cascade_pending_workspace = nil
+---@class hyprdeck.CloseRecord
+---@field source_id integer
+---@field mode integer
+---@field expected_candidate_id integer
+---@field source_exited boolean
+---@field candidate_id integer|nil
+---@field ambiguous boolean
 
----Per-workspace set of window addresses currently in fullscreen.
----Used to FREEZE a workspace (skip regroup/ensure) while it contains at
----least one fullscreen window. Keyed by HL.Workspace.id; each entry is a
----set of HL.Window.address strings.
----@type table<integer, table<string, true>>
-M.per_workspace = {}
+---Close records are keyed by workspace and source stable id. A single global
+---pending workspace cannot represent independent closes on multiple monitors.
+---@type table<integer, table<integer, hyprdeck.CloseRecord>>
+local close_records = {}
 
----Return true if `workspace` currently has at least one fullscreen window,
----detected via either the native `workspace.has_fullscreen` property OR
----the plugin's per_workspace tracker. Using both sources covers both
----fresh-start detection (native) and in-flight tracking (per_workspace),
----preventing a stale Lua state from missing fullscreen windows.
+---An unsettled workspace remains frozen even when native fullscreen is already
+---zero, because that zero can be an intermediate state inside unmapWindow().
+---@type table<integer, true>
+local unsettled_workspaces = {}
+
+---Mark a workspace as unsafe for synchronous regrouping.
+---@param workspace_id integer
+function M.mark_unsettled(workspace_id)
+    unsettled_workspaces[workspace_id] = true
+end
+
+---Clear the event-batch freeze only after the coordinator observed no reentrant
+---events for this workspace.
+---@param workspace_id integer
+function M.mark_settled(workspace_id)
+    unsettled_workspaces[workspace_id] = nil
+end
+
+---Return whether regrouping must leave this workspace untouched.
+---Hyprland v0.56's native property is the settled source of truth; the extra
+---unsettled bit covers the transaction window where native state is changing.
 ---@param workspace HL.Workspace|nil
 ---@return boolean
-function M.workspace_has_fullscreen(workspace)
+function M.workspace_is_frozen(workspace)
     if workspace == nil then return false end
+    if unsettled_workspaces[workspace.id] then return true end
     if workspace.has_fullscreen == true then return true end
-    local set = M.per_workspace[workspace.id]
-    if set == nil then return false end
-    for _ in pairs(set) do return true end
     return false
 end
 
----Record that `w` is currently fullscreen on its workspace.
----No-op when w, w.workspace, or w.address is missing.
----@param w HL.Window|nil
-function M.note(w)
-    if w == nil or w.workspace == nil or w.address == nil then
+---Capture a grouped fullscreen source at window.close time. Hyprland computes
+---nextInGroup only after Lua returns, so this pre-removal membership snapshot is
+---the evidence needed to distinguish its later inheritance from unrelated
+---fullscreen activity on the same workspace.
+---@param w HL.Window
+function M.note_close(w)
+    local mode = w.fullscreen
+    local ws = w.workspace
+    local source_id = w.stable_id
+    if ws == nil
+        or source_id == nil
+        or mode == nil
+        or mode == 0
+        or w.group == nil
+        or not w.active
+    then
+        -- v0.56 performs successor focus/fullscreen retention only in its
+        -- `wasLastWindow` branch. Recording an inactive source would create a
+        -- causal sequence for a transfer that native code cannot perform.
         return
     end
-    local ws_id = w.workspace.id
-    local addr = tostring(w.address)
-    local set = M.per_workspace[ws_id]
-    if set == nil then
-        set = {}
-        M.per_workspace[ws_id] = set
+
+    local expected_candidate_id = group.next_in_group_id(w)
+    if expected_candidate_id == nil then
+        -- A singleton has no next group member, so Hyprland cannot take the
+        -- candidate==nextInGroup branch that this reducer is meant to repair.
+        return
     end
-    set[addr] = true
-    log.debug("fullscreen.note: ws=%s addr=%s", tostring(ws_id), addr)
+
+    local workspace_records = close_records[ws.id]
+    if workspace_records == nil then
+        workspace_records = {}
+        close_records[ws.id] = workspace_records
+    end
+
+    workspace_records[source_id] = {
+        source_id = source_id,
+        mode = mode,
+        expected_candidate_id = expected_candidate_id,
+        source_exited = false,
+        candidate_id = nil,
+        ambiguous = false,
+    }
+    log.debug("fullscreen.note_close: ws=%s source_stable_id=%s expected_stable_id=%s mode=%s",
+        tostring(ws.id), tostring(source_id), tostring(expected_candidate_id), tostring(mode))
 end
 
----Clear `w` from every per-workspace fullscreen set. We scan all
----workspaces (rather than only w.workspace) because a window may have
----moved across workspaces while fullscreen.
----No-op when w or w.address is missing.
----@param w HL.Window|nil
-function M.clear(w)
-    if w == nil or w.address == nil then return end
-    local addr = tostring(w.address)
-    for ws_id, set in pairs(M.per_workspace) do
-        if set[addr] then
-            set[addr] = nil
-            log.debug("fullscreen.clear: ws=%s addr=%s", tostring(ws_id), addr)
+---Observe fullscreen transitions and attach a successor only after the source
+---itself exited fullscreen. That exit-before-successor order is emitted by
+---v0.56 unmapWindow(); requiring it prevents another close callback from making
+---the expected tab fullscreen and being mistaken for native inheritance. Client
+---mode is deliberately not used: the `syncfullscreen` rule makes native
+---inheritance update it too, so it cannot reliably identify event origin.
+---@param w HL.Window
+function M.note_fullscreen(w)
+    local mode = w.fullscreen
+    local ws = w.workspace
+    local candidate_id = w.stable_id
+    if ws == nil or candidate_id == nil or mode == nil then
+        return
+    end
+
+    local workspace_records = close_records[ws.id]
+    if workspace_records == nil then
+        return
+    end
+
+    if mode == 0 then
+        for _, record in pairs(workspace_records) do
+            if record.candidate_id == candidate_id then
+                -- A later transition means the candidate's current state is no
+                -- longer the one inherited from this close. Never unset a newer
+                -- user/client decision merely because it returned to the mode.
+                record.ambiguous = true
+            end
+        end
+
+        local source_record = workspace_records[candidate_id]
+        if source_record ~= nil then
+            -- This is the mandatory middle edge in the causal sequence:
+            -- source close -> source exit -> expected successor enter.
+            source_record.source_exited = true
+            log.debug("fullscreen.note_fullscreen: ws=%s source_stable_id=%s exited",
+                tostring(ws.id), tostring(candidate_id))
+        end
+        return
+    end
+
+    for _, record in pairs(workspace_records) do
+        if record.candidate_id == candidate_id then
+            -- The first matching enter is the native transfer. Any later enter
+            -- for that candidate invalidates the record, even when mode repeats.
+            record.ambiguous = true
+        end
+    end
+
+    local matches = {}
+    for _, record in pairs(workspace_records) do
+        if record.source_exited
+            and record.mode == mode
+            and record.expected_candidate_id == candidate_id
+        then
+            table.insert(matches, record)
+        end
+    end
+
+    if #matches ~= 1 then
+        -- With more than one plausible source there is no origin field in the
+        -- event API. Refusing to guess is safer than disabling intentional FS.
+        for _, record in ipairs(matches) do
+            record.ambiguous = true
+        end
+        if #matches > 1 then
+            log.debug("fullscreen.note_fullscreen: ws=%s candidate_stable_id=%s ambiguous_sources=%d",
+                tostring(ws.id), tostring(candidate_id), #matches)
+        end
+        return
+    end
+
+    local record = matches[1]
+    if record.candidate_id ~= nil and record.candidate_id ~= candidate_id then
+        -- Two different successors in one batch cannot both be the deterministic
+        -- nextInGroup transfer for one source, so the record is no longer safe.
+        record.ambiguous = true
+        return
+    end
+
+    record.candidate_id = candidate_id
+    log.debug("fullscreen.note_fullscreen: ws=%s source_stable_id=%s candidate_stable_id=%s mode=%s",
+        tostring(ws.id), tostring(record.source_id), tostring(candidate_id), tostring(mode))
+end
+
+---Convert the integer API mode to the explicit dispatcher selector. Using an
+---explicit mode plus action=unset is required: toggle could change maximized
+---into fullscreen instead of clearing the inherited state.
+---@param mode integer
+---@return "maximized"|"fullscreen"|nil
+local function dispatcher_mode(mode)
+    if mode == 1 then return "maximized" end
+    if mode == 2 then return "fullscreen" end
+    return nil
+end
+
+---Repair every unambiguous close-induced transfer for one settled batch.
+---Records are removed before dispatch because hl.dispatch is reentrant and its
+---fullscreen event must not match the causal record a second time.
+---@param workspace_id integer
+function M.repair_close_cascades(workspace_id)
+    local workspace_records = close_records[workspace_id]
+    close_records[workspace_id] = nil
+    if workspace_records == nil then
+        return
+    end
+
+    for _, record in pairs(workspace_records) do
+        local mode = dispatcher_mode(record.mode)
+        if not record.ambiguous and record.candidate_id ~= nil and mode ~= nil then
+            -- stableid: is available in Hyprland v0.56 and avoids both address
+            -- reuse and retaining a candidate userdata across the timer boundary.
+            local candidate = hl.get_window("stableid:" .. tostring(record.candidate_id))
+            local valid = candidate ~= nil
+                and candidate.workspace ~= nil
+                and candidate.workspace.id == workspace_id
+                and candidate.group ~= nil
+                and candidate.fullscreen == record.mode
+                and record.source_exited
+                and candidate.stable_id == record.expected_candidate_id
+
+            if valid then
+                log.info("Suppressing fullscreen cascade on %s", tostring(candidate))
+                local result = hl.dispatch(hl.dsp.window.fullscreen({
+                    window = candidate,
+                    mode = mode,
+                    action = "unset",
+                }))
+                if result == nil or result.ok ~= true then
+                    -- A failed correction leaves native state untouched; the
+                    -- following freeze check prevents regrouping over it.
+                    log.warning("Failed to suppress fullscreen cascade on stable_id=%s",
+                        tostring(record.candidate_id))
+                end
+            else
+                log.debug("fullscreen.repair_close_cascades: ws=%s candidate_stable_id=%s no longer matches",
+                    tostring(workspace_id), tostring(record.candidate_id))
+            end
         end
     end
 end
 
----Reset all tracking state. Intended for config.reloaded so a stale Lua
----state can't leave a workspace permanently frozen across reloads.
+---Reset all primitive state so stale causal records cannot survive reload.
 function M.reset_state()
-    M.per_workspace = {}
-    M.cascade_pending_workspace = nil
+    close_records = {}
+    unsettled_workspaces = {}
 end
 
 return M
