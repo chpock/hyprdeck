@@ -1,10 +1,10 @@
 # hyprdeck
 
 A small Lua library for [Hyprland](https://github.com/hyprwm/hyprland) that
-turns every workspace into a single **tab group**: one tile is visible, the
-rest sit behind it as tabs. Think monocle layout, but with the tab strip
-on top and keybinds to flip between cards, reorder them, and throw them at
-other workspaces or monitors.
+folds standalone tiled windows into a workspace **tab group**: one tile is
+visible, the rest sit behind it as tabs. Think monocle layout, but with the
+tab strip on top and keybinds to flip between cards, reorder them, and throw
+them at other workspaces or monitors.
 
 It is built on Hyprland's Lua group/fullscreen API from `v0.56.0` and is
 loaded from your `hyprland.lua` like any other Lua plugin.
@@ -13,13 +13,15 @@ loaded from your `hyprland.lua` like any other Lua plugin.
 
 When loaded, hyprdeck keeps one invariant on every non-special workspace:
 
-> Every tiled window on the workspace belongs to the same tab group,
-> anchored on the leftmost one.
+> Every standalone tiled window joins the workspace's primary tab group,
+> anchored on the leftmost existing group or tile.
+
+Pre-existing secondary groups are left intact rather than merged implicitly.
 
 That happens automatically — you do not need to call anything. New windows
-get merged into the group on open. Workspaces that were created while
-hidden are reconciled the first time they become visible. Floating and
-fullscreen windows are left alone, and a workspace that contains a
+get merged into the group on open. Hidden workspaces are reconciled directly;
+they do not have to become visible before standalone tiles can join their
+existing group. Floating and fullscreen windows are left alone, and a workspace that contains a
 fullscreen window is "frozen" — hyprdeck won't touch its groups until the
 window leaves fullscreen. A grouped window keeps its membership and tab
 position while fullscreen; a standalone fullscreen window is considered for

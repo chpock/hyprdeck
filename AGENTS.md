@@ -61,6 +61,12 @@ changing semantics.
   documented as such in its header. It must not `require` any other
   `hyprdeck.*` module; everything else may depend on it.
 
+## Local planning document
+
+- `roadmap.md` is a local working document and must remain untracked. Never
+  reference its item IDs from source code or committed documentation; comments
+  and docs must describe the actual invariant or rationale directly.
+
 ## Load-time side effects (important)
 
 `require("hyprdeck")` is not pure. At first require it:
@@ -93,6 +99,10 @@ call `hl.on` from a module body.
   `window.is_alive(w)` — reading any field of an expired window emits an
   unavoidable "Tried to access an expired object" warning per access; the
   guard keeps it to one.
+- Non-obvious orchestration and native side effects need explanatory comments.
+  Document what the block does, why its ordering and guards are required, and
+  why an apparently simpler alternative would violate an invariant. Do not
+  compress rationale merely to keep comments short.
 
 ## Behaviour gotchas an agent will otherwise re-discover
 
@@ -102,15 +112,16 @@ call `hl.on` from a module body.
   surface without intent; the README documents the contract.
 - In `hyd.dsp.focus({ direction = ... })`, `direction` must be the **only**
   key. The constructor logs an error and returns NOOP otherwise.
-- `regroup_workspace` deliberately **skips the merge phase on non-visible
-  workspaces** — Hyprland's `into_or_create_group` filters out windows on
-  hidden workspaces and would silently no-op. Hidden workspaces self-heal
-  via the `workspace.active` handler.
+- `regroup_workspace` adds standalone windows directly through
+  `HL.Group:add`, so hidden and visible workspaces use the same path. Never
+  pass an already-grouped window unless whole-group merging is explicitly
+  intended: Hyprland would move every source-group member. `HL.Group:add`
+  returns no `ActionResult`, so keep its exception and post-state checks.
 - Workspaces containing a fullscreen window are **frozen**:
-  `regroup`/`ensure` early-return via `fullscreen.workspace_has_fullscreen`.
+  `regroup`/`ensure` early-return via `fullscreen.workspace_is_frozen`.
   This is "Strategy D" — see comments in `fullscreen.lua` and the
-  `window.fullscreen` / `window.close` / `window.destroy` handlers in
-  `events.lua` for the cascade-suppression state machine.
+  `window.fullscreen` / `window.close` handlers in `events.lua` for the
+  cascade-suppression state machine.
 - `group.eject` assumes the user has set
   `group.focus_removed_window = false` in Hyprland (documented as required
   in README). It re-focuses the ejected window explicitly.
