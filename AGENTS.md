@@ -20,10 +20,34 @@ changing semantics.
   Hyprland-injected `hl` global and points at the API stubs at
   `/usr/share/hypr/stubs/hl.meta.lua`. Grep that stub file when you need
   the real shape of an `hl.*` call (events, dispatchers, getters).
-- **Behavioural verification is manual:** reload Hyprland with
-  `hyd.setup({ log_level = "trace" })` and watch the Hyprland log. The
-  diagnostics module exists specifically to make event ordering visible at
-  trace level.
+- **Behavioural verification that mutates compositor state is user-operated.**
+  Source changes are refreshed automatically in the user's running compositor.
+  Describe the exact actions and expected results to the user; read-only live
+  queries remain available for investigating the resulting environment.
+
+## Live compositor safety (absolute)
+
+- Read-only `hyprctl` queries are allowed when they are useful for investigating
+  the environment. Examples include `version`, `getoption`, `clients`,
+  `activewindow`, `workspaces`, `monitors`, `devices`, and `systeminfo`.
+- **Never execute `hyprctl reload`**. Source changes refresh automatically, and
+  forcing a reload can disrupt the user's working compositor session.
+- **Never execute state-changing `hyprctl` operations** unless the user
+  explicitly requests that exact operation. This includes `eval`, `keyword`,
+  `dispatch`, runtime configuration changes, and commands that move, resize,
+  focus, close, create, or otherwise alter windows, workspaces, groups, layouts,
+  devices, outputs, or processes.
+- **Never read Hyprland's live logs or journal**, including instance log files
+  under `/run/user/`, unless the user explicitly provides an excerpt for
+  analysis. Do not start log followers or captures.
+- **Never mutate the live desktop**: do not change runtime configuration,
+  options, windows, workspaces, groups, layouts, processes, or compositor state.
+  This is the user's working session and disruption can terminate both the user
+  and the agent environment.
+- When behavioural verification requires mutation, give the user the minimal
+  commands or manual steps and expected results, then wait for the user's
+  report. Static inspection, repository-local syntax checks, and read-only live
+  queries remain agent-operated.
 
 ## Layout & entry-point indirection
 
