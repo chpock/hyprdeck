@@ -4,7 +4,8 @@
 -- primitive state and queue work:
 --     window.open       — queue bootstrap/regroup after map settles
 --     workspace.active  — queue lazy regroup of newly visible workspaces
---     config.reloaded   — reset caches/state + queue full reconcile
+--     config.reloaded   — reset caches/state + arm the reload latch
+--     config.props_refreshed — queue reconcile after property refresh finishes
 --     window.fullscreen — record possible inheritance + queue settlement
 --     window.close      — snapshot grouped fullscreen source before removal
 --
@@ -25,6 +26,11 @@ local hyprsplit = require("hyprdeck.hyprsplit")
 local coordinator = require("hyprdeck.coordinator")
 
 local M = {}
+
+---Runtime property refreshes are common and must not all trigger a global
+---regroup. This latch associates only the refresh scheduled by config reload
+---with the one full-workspace reconciliation that reload requires.
+local reload_pending = false
 
 ---Wire all event handlers. Call ONCE from hyprdeck setup; duplicate handlers
 ---would ingest each causal event twice and make close matching ambiguous.
@@ -64,14 +70,32 @@ function M.subscribe()
     end)
 
     hl.on("config.reloaded", function()
-        log.info("Config reload detected, queueing tab-group reconciliation")
+        log.info("Config reload detected, waiting for native property refresh")
         hyprsplit.reset_cache()
         coordinator.reset_state()
 
         -- The Lua state is fresh after a full reload, but resetting explicitly
         -- also makes this handler correct if Hyprland emits reload dynamically.
-        -- Queueing all ids keeps the callback free of layout mutations.
-        coordinator.request_all("config.reloaded")
+        -- REFRESH_ALL is still pending when this event fires, so queueing here
+        -- could reconcile rules, layouts, or decorations in an intermediate state.
+        reload_pending = true
+    end)
+
+    hl.on("config.props_refreshed", function(executed_as_scheduled)
+        log.debug("EVENT config.props_refreshed: scheduled=%s reload_pending=%s",
+            tostring(executed_as_scheduled), tostring(reload_pending))
+        if not reload_pending then
+            -- Runtime hl.config() calls emit this event too. They are unrelated
+            -- to module reload and must not cause a repository-wide regroup.
+            return
+        end
+
+        reload_pending = false
+        log.info("Property refresh completed, queueing tab-group reconciliation")
+
+        -- The callback still runs inside PropRefresher, so it only queues ids;
+        -- coordinator performs all group mutations on the following timer tick.
+        coordinator.request_all("config.props_refreshed")
     end)
 
     hl.on("window.fullscreen", function(w)

@@ -38,22 +38,24 @@ fullscreen, default-managed fullscreen on a scrolling workspace, and a
 
 ### HD-02: Reconcile Reloads After Property Refresh
 
-**Status:** Proposed, high priority
+**Status:** Completed
 
 On `config.reloaded`, reset coordinator, fullscreen, and hyprsplit state, but do
 not immediately queue every workspace. Set a reload-pending latch and queue the
 full reconciliation only after the matching `config.props_refreshed` event.
 
 Hyprland v0.56.2 schedules `REFRESH_ALL`, emits `config.reloaded`, performs the
-deferred native refresh, and only then emits `config.props_refreshed`. Waiting
-for that event prevents hyprdeck reconciliation from racing native rule,
-decoration, monitor, and workspace updates.
+deferred property refresh, and only then emits `config.props_refreshed`. Waiting
+for that event prevents hyprdeck reconciliation from racing the rule, decoration,
+layout, and workspace updates performed directly by `PropRefresher`. Monitor-rule
+application can continue later at render pre-check and is not covered by this
+event.
 
 The latch is required because `config.props_refreshed` also fires for unrelated
 runtime property changes.
 
-**Acceptance gate:** one reconciliation batch per reload, after the property
-refresh, including syntax-error and repeated-reload cases.
+**Acceptance gate:** one reconciliation for the final coalesced reload state,
+after property refresh, including syntax-error and repeated-reload cases.
 
 ### HD-03: Replace Directional Orphan Merge with `HL.Group:add`
 
