@@ -82,11 +82,12 @@ function M.subscribe()
 
         log.debug("EVENT window.fullscreen: %s, fullscreen now = %s",
             utils.describe_window(w), tostring(w.fullscreen))
-        log.debug("  state: ws=%s grouped=%s floating=%s client=%s",
+        log.debug("  state: ws=%s grouped=%s floating=%s client=%s handler=%s",
             tostring(w.workspace and w.workspace.id),
             tostring(window.is_grouped(w)),
             tostring(w.floating),
-            tostring(w.fullscreen_client))
+            tostring(w.fullscreen_client),
+            tostring(w.fullscreen_handler))
 
         if w.workspace == nil then return end
 
@@ -103,12 +104,13 @@ function M.subscribe()
         end
 
         log.debug("EVENT window.close: %s", utils.describe_window(w))
-        log.debug("  state at close: ws=%s floating=%s fullscreen=%s grouped=%s client=%s",
+        log.debug("  state at close: ws=%s floating=%s fullscreen=%s grouped=%s client=%s handler=%s",
             tostring(w.workspace and w.workspace.id),
             tostring(w.floating),
             tostring(w.fullscreen),
             tostring(window.is_grouped(w)),
-            tostring(w.fullscreen_client))
+            tostring(w.fullscreen_client),
+            tostring(w.fullscreen_handler))
 
         if w.workspace ~= nil then
             -- Hyprland emits close before clearing fullscreen and before asking

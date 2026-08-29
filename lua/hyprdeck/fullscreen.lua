@@ -16,6 +16,7 @@ local M = {}
 ---@class hyprdeck.CloseRecord
 ---@field source_id integer
 ---@field mode integer
+---@field handler "default"|"scrolling"
 ---@field expected_candidate_id integer
 ---@field source_exited boolean
 ---@field candidate_id integer|nil
@@ -30,6 +31,17 @@ local close_records = {}
 ---zero, because that zero can be an intermediate state inside unmapWindow().
 ---@type table<integer, true>
 local unsettled_workspaces = {}
+
+---Map Hyprland's public handler name to the dispatcher routing flag. Unknown
+---handlers deliberately return nil instead of falling back to false: treating a
+---future layout handler as `default` could migrate or clear the wrong state.
+---@param handler string|nil
+---@return boolean|nil
+local function handler_layout_aware(handler)
+    if handler == "default" then return false end
+    if handler == "scrolling" then return true end
+    return nil
+end
 
 ---Mark a workspace as unsafe for synchronous regrouping.
 ---@param workspace_id integer
@@ -63,6 +75,7 @@ end
 ---@param w HL.Window
 function M.note_close(w)
     local mode = w.fullscreen
+    local handler = w.fullscreen_handler
     local ws = w.workspace
     local source_id = w.stable_id
     if ws == nil
@@ -75,6 +88,15 @@ function M.note_close(w)
         -- v0.56 performs successor focus/fullscreen retention only in its
         -- `wasLastWindow` branch. Recording an inactive source would create a
         -- causal sequence for a transfer that native code cannot perform.
+        return
+    end
+
+    if handler_layout_aware(handler) == nil then
+        -- Native transfer preserves the source handler. Without a known mapping
+        -- hyprdeck cannot later route unset through the same owner, so recording
+        -- this close would create a repair that cannot be performed safely.
+        log.debug("fullscreen.note_close: ws=%s source_stable_id=%s unsupported_handler=%s",
+            tostring(ws.id), tostring(source_id), tostring(handler))
         return
     end
 
@@ -94,13 +116,15 @@ function M.note_close(w)
     workspace_records[source_id] = {
         source_id = source_id,
         mode = mode,
+        handler = handler,
         expected_candidate_id = expected_candidate_id,
         source_exited = false,
         candidate_id = nil,
         ambiguous = false,
     }
-    log.debug("fullscreen.note_close: ws=%s source_stable_id=%s expected_stable_id=%s mode=%s",
-        tostring(ws.id), tostring(source_id), tostring(expected_candidate_id), tostring(mode))
+    log.debug("fullscreen.note_close: ws=%s source_stable_id=%s expected_stable_id=%s mode=%s handler=%s",
+        tostring(ws.id), tostring(source_id), tostring(expected_candidate_id),
+        tostring(mode), tostring(handler))
 end
 
 ---Observe fullscreen transitions and attach a successor only after the source
@@ -112,6 +136,7 @@ end
 ---@param w HL.Window
 function M.note_fullscreen(w)
     local mode = w.fullscreen
+    local handler = w.fullscreen_handler
     local ws = w.workspace
     local candidate_id = w.stable_id
     if ws == nil or candidate_id == nil or mode == nil then
@@ -158,7 +183,20 @@ function M.note_fullscreen(w)
             and record.mode == mode
             and record.expected_candidate_id == candidate_id
         then
-            table.insert(matches, record)
+            if record.handler == handler then
+                -- Native unmap transfers both mode and handler. Requiring both
+                -- makes the causal match stricter and ensures the later unset is
+                -- routed through the same fullscreen subsystem.
+                table.insert(matches, record)
+            else
+                -- A same-mode transition through another handler is not the
+                -- transfer represented by this record. Mark it unusable so a
+                -- later event in the batch cannot accidentally revive it.
+                record.ambiguous = true
+                log.debug("fullscreen.note_fullscreen: ws=%s candidate_stable_id=%s handler_mismatch source=%s candidate=%s",
+                    tostring(ws.id), tostring(candidate_id),
+                    tostring(record.handler), tostring(handler))
+            end
         end
     end
 
@@ -184,8 +222,9 @@ function M.note_fullscreen(w)
     end
 
     record.candidate_id = candidate_id
-    log.debug("fullscreen.note_fullscreen: ws=%s source_stable_id=%s candidate_stable_id=%s mode=%s",
-        tostring(ws.id), tostring(record.source_id), tostring(candidate_id), tostring(mode))
+    log.debug("fullscreen.note_fullscreen: ws=%s source_stable_id=%s candidate_stable_id=%s mode=%s handler=%s",
+        tostring(ws.id), tostring(record.source_id), tostring(candidate_id),
+        tostring(mode), tostring(handler))
 end
 
 ---Convert the integer API mode to the explicit dispatcher selector. Using an
@@ -212,7 +251,12 @@ function M.repair_close_cascades(workspace_id)
 
     for _, record in pairs(workspace_records) do
         local mode = dispatcher_mode(record.mode)
-        if not record.ambiguous and record.candidate_id ~= nil and mode ~= nil then
+        local layout_aware = handler_layout_aware(record.handler)
+        if not record.ambiguous
+            and record.candidate_id ~= nil
+            and mode ~= nil
+            and layout_aware ~= nil
+        then
             -- stableid: is available in Hyprland v0.56 and avoids both address
             -- reuse and retaining a candidate userdata across the timer boundary.
             local candidate = hl.get_window("stableid:" .. tostring(record.candidate_id))
@@ -221,15 +265,21 @@ function M.repair_close_cascades(workspace_id)
                 and candidate.workspace.id == workspace_id
                 and candidate.group ~= nil
                 and candidate.fullscreen == record.mode
+                and candidate.fullscreen_handler == record.handler
                 and record.source_exited
                 and candidate.stable_id == record.expected_candidate_id
 
             if valid then
-                log.info("Suppressing fullscreen cascade on %s", tostring(candidate))
+                log.info("Suppressing fullscreen cascade on %s (handler=%s layout_aware=%s)",
+                    tostring(candidate), tostring(record.handler), tostring(layout_aware))
                 local result = hl.dispatch(hl.dsp.window.fullscreen({
                     window = candidate,
                     mode = mode,
                     action = "unset",
+                    -- Native unmap preserves the source's handler. Passing the
+                    -- matching routing flag avoids FullscreenController moving
+                    -- the state between default and scrolling before clearing it.
+                    layout_aware = layout_aware,
                 }))
                 if result == nil or result.ok ~= true then
                     -- A failed correction leaves native state untouched; the
