@@ -235,7 +235,9 @@ hl.config({
     -- to swap colours and sizes; hyprdeck doesn't require any of it.
     groupbar = {
       enabled            = true,
-      -- REQUIRED for visible one-window decks created by an edge split.
+      -- Recommended, but not required (false by default in Hyprland). Keeping
+      -- this false makes intentional one-window decks visible and avoids a
+      -- content resize when a second tab appears. See the comparison below.
       disable_when_only  = false,
       render_titles      = true,
       scrolling          = true,
@@ -280,6 +282,37 @@ hl.config({
   },
 })
 ```
+
+### Singleton groupbar visibility
+
+`group.groupbar.disable_when_only` changes only whether Hyprland draws and
+reserves space for a groupbar whose native group has one member. It does not
+dissolve that group. With either value, an intentional singleton created by a
+directional edge split remains distinct from a standalone orphan, survives later
+reconciliation, and can accept another member.
+
+The recommended value is `false`:
+
+- one-window decks remain visibly identifiable as groups, including the focused
+  singleton produced by a directional edge split;
+- groupbar titles, lock feedback, and mouse/drag interaction remain available;
+- the reserved groupbar height stays stable when membership changes between one
+  and two windows, avoiding an extra application content resize;
+- the groupbar still consumes vertical space when there is only one window and no
+  tab switching is currently possible.
+
+Set it to `true` if reclaiming that space and reducing one-window chrome matters
+more than keeping singleton groups visible:
+
+- a one-member group gives its groupbar area back to application content;
+- the bar appears automatically when a second member joins and disappears again
+  when the group returns to one member;
+- each `1 -> 2` or `2 -> 1` transition changes the reserved decoration extent and
+  therefore resizes the application content area;
+- an intentional singleton becomes visually indistinguishable from a standalone
+  window even though hyprdeck still preserves its native group membership;
+- while hidden, that singleton has no groupbar surface for title/lock feedback,
+  clicking, or dragging.
 
 ## Keybinding examples
 
