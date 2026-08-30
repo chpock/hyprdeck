@@ -134,11 +134,20 @@ call `hl.on` from a module body.
   This is "Strategy D" — see comments in `fullscreen.lua` and the
   `window.fullscreen` / `window.close` handlers in `events.lua` for the
   cascade-suppression state machine.
-- `group.eject` assumes the user has set
-  `group.focus_removed_window = false` in Hyprland (documented as required
-  in README). It re-focuses the ejected window explicitly. Keep it separate from
-  `group.eject_to_singleton`: workspace/monitor moves need a bare intermediate
-  window, while a no-target directional split needs durable group membership.
+- Workspace/monitor moves call `group.detach_for_move`, which uses direct
+  `HL.Group:remove`, deliberately bypasses group locks, and emits no native
+  `moveoutofgroup` IPC event. It must verify `w.group == nil`; the caller must
+  abort on failure because moving a still-grouped member makes Hyprland move the
+  entire group through `Group:updateWorkspace`. This is not an atomic guarantee
+  against unrelated Lua listeners: resolving a new destination can synchronously
+  emit `workspace.created` inside the later move action, after the check. The API
+  exposes no combined detach-and-move primitive. Do not add a focus dispatch: the
+  following workspace action owns final `follow`/focus/cursor behavior.
+- Keep `group.detach_for_move` separate from `group.eject_to_singleton`.
+  Directional splitting needs native `out_of_group = direction`, source-lock
+  policy, and a durable singleton; direct `Group:remove` exposes no direction.
+  `group.focus_removed_window = false` remains required for the clean
+  intermediate focus behavior of that directional path.
 - Special workspaces (`ws.special == true`) are intentionally never
   touched by `regroup_all_workspaces`.
 - hyprsplit integration is duck-typed against `package.loaded` and cached;

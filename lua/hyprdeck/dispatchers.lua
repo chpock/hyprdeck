@@ -134,11 +134,12 @@ end
 ---      no-op. With no local candidate, eject the edge member and immediately
 ---      create a focused singleton group, preserving the user's explicit split
 ---      across later automatic reconciliation. A sole member stays unchanged.
----  * `{ workspace = sel, follow? = bool }`: eject from group first, then
----      hl.dsp.window.move with workspace selector. The selector is run
+---  * `{ workspace = sel, follow? = bool }`: structurally detach one member with
+---      HL.Group:remove, then hl.dsp.window.move with workspace selector. The
+---      selector is run
 ---      through hyprsplit translation when hyprsplit is loaded so that
 ---      e.g. `workspace = "3"` resolves to the per-monitor local workspace.
----  * `{ monitor = sel, follow? = bool }`: eject from group first, then
+---  * `{ monitor = sel, follow? = bool }`: use the same direct detach, then
 ---      hl.dsp.window.move with monitor selector. No translation needed.
 ---
 ---`follow` (workspace/monitor modes only) controls whether focus follows
@@ -190,9 +191,22 @@ function M.dsp.window.move(args)
         -- Workspace / monitor mode -----------------------------------------
         if target_workspace ~= nil or target_monitor ~= nil then
             if window.is_grouped(w) then
-                log.debug("  ejecting from group before cross-target move: %s",
+                local moving_stable_id = w.stable_id
+                log.debug("  detaching one group member before cross-target move: %s",
                     utils.describe_window(w))
-                group.eject(w)
+                if not group.detach_for_move(w) then
+                    -- Never continue with grouped post-state. Hyprland treats a
+                    -- workspace change on one grouped member as a group workspace
+                    -- update and moves every member, violating this dispatcher's
+                    -- contract to move only the active window.
+                    -- The helper may have observed that `w` expired. Logging only
+                    -- the primitive snapshot avoids reading multiple properties
+                    -- from known-expired userdata and producing one native warning
+                    -- per access.
+                    log.warning("dsp.window.move: refusing cross-target move after failed detach, stable_id=%s",
+                        tostring(moving_stable_id))
+                    return
+                end
             end
 
             local dispatch_args = { window = w }

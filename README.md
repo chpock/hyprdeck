@@ -56,9 +56,11 @@ except in three cases that are otherwise painful to script:
   of an unlocked multi-member group is split into a focused one-window group;
   a sole member stays unchanged. A locally locked source always stays unchanged,
   even if `binds.ignore_group_lock` would let the native dispatcher bypass it.
-- **Eject-before-move.** Moving a window to another workspace or monitor
-  first removes it from its group, so the receiving workspace doesn't end
-  up with a foreign tab welded to its deck.
+- **Detach-before-move.** Moving a window to another workspace or monitor
+  directly removes only that member from its group before the destination move,
+  so the receiving workspace doesn't end up with a foreign tab welded to its
+  deck. This explicit cross-target operation bypasses group locks; a failed or
+  unverifiable removal aborts the destination move.
 
 ## Requirements
 
@@ -183,9 +185,11 @@ hl.config({
     -- layout settles.
     auto_group = true,
 
-    -- REQUIRED. When a window is removed from a group, leave focus on
-    -- the group. hyprdeck's eject helper assumes this default and
-    -- explicitly re-focuses the moved window itself.
+    -- REQUIRED for a clean directional edge split. Native out_of_group keeps
+    -- focus on the source group while hyprdeck wraps the extracted window in
+    -- its final singleton, then hyprdeck focuses that singleton explicitly.
+    -- Workspace/monitor moves use direct Group:remove and do not depend on
+    -- this setting.
     focus_removed_window = false,
 
     -- Recommended, but not required (and true by default in Hyprland).
@@ -347,10 +351,13 @@ Exactly one of `direction` / `workspace` / `monitor` is required.
   directionally and immediately wrapped in a focused singleton group, so the
   split survives later reconciliation and can accept newly opened windows.
   A sole member stays unchanged.
-- `{ workspace = sel, follow? = bool }` — eject from the current group,
-  then `hl.dsp.window.move` to `sel`. `sel` is run through hyprsplit
-  translation when hyprsplit is loaded.
-- `{ monitor = sel, follow? = bool }` — eject from the current group,
+- `{ workspace = sel, follow? = bool }` — directly remove the active member
+  from its group, then `hl.dsp.window.move` it to `sel`. `sel` is run through
+  hyprsplit translation when hyprsplit is loaded. This explicit cross-target
+  detach ignores local/global group locks and does not emit Hyprland's
+  `moveoutofgroup` IPC event. If removal cannot be confirmed, the destination
+  move is aborted.
+- `{ monitor = sel, follow? = bool }` — apply the same validated direct detach,
   then `hl.dsp.window.move` to `sel`.
 
 `follow` controls whether focus follows the moved window. When omitted,

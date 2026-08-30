@@ -1,6 +1,9 @@
 -- hyprdeck.group — operations on Hyprland tab groups.
--- Anything that introspects window.group or dispatches a group-* action
--- belongs here.
+--
+-- Anything that introspects or mutates window.group belongs here. Structural
+-- helpers use the v0.56 Group API when membership is the whole operation; native
+-- dispatchers remain where direction, focus, cursor, or compositor action policy
+-- is part of the requested result.
 
 local log = require("hyprdeck.log")
 local utils = require("hyprdeck.utils")
@@ -298,20 +301,95 @@ function M.eject_to_singleton(w, direction)
     return true
 end
 
----Force `w` out of its current group and explicitly re-focus it.
+---Detach one member before an explicit workspace or monitor move.
 ---
----Hyprland's default with `group.focus_removed_window = false` keeps focus
----on the remaining group after ejection. This helper makes focus follow
----the moved window so the user's "move my window out" intent matches the
----resulting focus.
----@param w HL.Window
-function M.eject(w)
-    log.debug("group.eject: %s leaving group + re-focusing", utils.describe_window(w))
-    hl.dispatch(hl.dsp.window.move({
-        out_of_group = true,
-        window = w,
-    }))
-    hl.dispatch(hl.dsp.focus({ window = w }))
+---This helper deliberately uses the structural `HL.Group:remove` API instead of
+---the user-facing `out_of_group` dispatcher. The next operation is already a
+---workspace/monitor move, which owns the final focus, cursor, and follow policy;
+---running the native eject action first would add an intermediate focus change,
+---cursor warp, and `moveoutofgroup` IPC event that are not part of the requested
+---final state.
+---
+---Direct removal also deliberately bypasses local and global group locks. An
+---explicit cross-target move is treated as stronger intent to move exactly this
+---window, whereas directional movement continues to respect local source locks.
+---Keeping this distinction here avoids pretending Lua can reproduce native
+---`lockgroups`: that runtime state is not exposed by the v0.56 API.
+---
+---`HL.Group:remove` returns no ActionResult, so successful return is not evidence
+---that the member was detached. The protected call handles a Lua/native exception;
+---a normal binding rejection is reported through Hyprland's config-error channel
+---and is detected only by the live post-state check. That check prevents the
+---caller from continuing when removal itself left the window grouped, which would
+---make Hyprland move every source-group member when it updates the group's
+---workspace.
+---
+---No focus dispatch belongs here. `CGroup::remove` does not change focus, and this
+---helper is called for the active window. The immediately following workspace
+---action either follows `w` to the destination or selects a replacement on the
+---source workspace when `follow = false`.
+---@param w HL.Window|nil
+---@return boolean detached Whether a following cross-target move is safe.
+function M.detach_for_move(w)
+    if not window.is_alive(w) then
+        log.warning("group.detach_for_move: expected a live window")
+        return false
+    end
+    ---@cast w HL.Window
+
+    local source_group = w.group
+    if source_group == nil then
+        -- The operation is idempotent for callers that revalidate membership
+        -- immediately before dispatching. There is no whole-group move risk once
+        -- the window is already standalone.
+        return true
+    end
+
+    local stable_id = w.stable_id
+    local source_workspace_id = w.workspace and w.workspace.id or nil
+    log.debug("group.detach_for_move: removing stable_id=%s from source group",
+        tostring(stable_id))
+
+    local ok, err = pcall(source_group.remove, source_group, w)
+    if not ok then
+        log.warning("group.detach_for_move: Group:remove failed for stable_id=%s: %s",
+            tostring(stable_id), tostring(err))
+        return false
+    end
+
+    if not window.is_alive(w) then
+        -- The requested destination move must not retain or dispatch through an
+        -- object destroyed by a synchronous native callback.
+        log.warning("group.detach_for_move: window expired during removal, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+    ---@cast w HL.Window
+
+    if w.group ~= nil then
+        -- A no-result binding can reject membership or a synchronous callback can
+        -- reattach the member before control returns. Continuing here is unsafe:
+        -- moveToWorkspace calls Group:updateWorkspace for grouped windows, which
+        -- moves the whole group rather than the selected member.
+        log.warning("group.detach_for_move: window remained grouped, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    local current_workspace = w.workspace
+    if source_workspace_id ~= nil
+        and (current_workspace == nil or current_workspace.id ~= source_workspace_id)
+    then
+        -- Group:remove itself does not change workspace. A difference therefore
+        -- means reentrant code already moved the window; applying the stale user
+        -- destination afterward would overwrite newer compositor state.
+        log.warning("group.detach_for_move: workspace changed during removal, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    log.debug("group.detach_for_move: detached stable_id=%s", tostring(stable_id))
+    return true
 end
 
 return M
