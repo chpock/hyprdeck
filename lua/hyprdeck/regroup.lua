@@ -14,6 +14,7 @@ local utils = require("hyprdeck.utils")
 local window = require("hyprdeck.window")
 local workspace = require("hyprdeck.workspace")
 local fullscreen = require("hyprdeck.fullscreen")
+local group = require("hyprdeck.group")
 
 local M = {}
 
@@ -84,71 +85,66 @@ function M.ensure_first_window_is_group(w)
         return
     end
 
-    -- group.toggle does not perform directional geometry lookup, so creating
-    -- the initial singleton is safe even when the workspace is currently hidden.
-    log.info("Created initial group for workspace %s: %s",
-        tostring(ws.id), utils.describe_window(w))
-    hl.dispatch(hl.dsp.group.toggle({ window = w }))
+    -- The shared helper verifies both ActionResult and one-member post-state.
+    -- Calling group.toggle directly here would leave this synchronous dispatcher
+    -- path weaker than the settled automatic bootstrap path.
+    if not group.ensure_singleton(w) then
+        log.warning("Failed to create initial group on workspace %s", tostring(ws.id))
+    end
 end
 
 ---@class hyprdeck.RegroupRestoreState
 ---@field original_current_id integer|nil Stable identity of target.current before additions.
 ---@field active_id integer|nil Stable identity of the active tile when it can join the target.
 
----Select one explicit destination group for every standalone tile in the batch.
+---Find the leftmost existing group whose exposed local policy accepts additions.
 ---
----The input list is ordered by horizontal position. Returning the first existing
----group therefore keeps the target in the leftmost coordinate bucket without
----asking Hyprland to find a neighbor by direction. Directional lookup cannot see
----hidden workspaces and can select an unrelated standalone neighbor, so it is
----not a reliable way to express "join this exact primary group". When windows
----share the same x coordinate, the choice between them remains unspecified;
+---The input list is ordered by horizontal position. Returning the first eligible
+---group keeps fallback deterministic without asking Hyprland to resolve a
+---directional neighbor. Directional lookup cannot see hidden workspaces and
+---expresses a user move, not the weaker policy "choose the likely primary deck".
+---When windows share the same x coordinate, their choice remains unspecified;
 ---stable-ID ordering would invent creation-order policy with no spatial meaning.
 ---
----If no group exists, the leftmost tile is toggled into a singleton group. The
----dispatcher result and actual window post-state are both checked. Rules do not
----block group.toggle, but an invalidated selector can still produce a successful
----no-op, so ActionResult alone does not prove that the anchor acquired a group.
+---Locally locked and denied groups are skipped rather than causing reconciliation
+---to stop at the first groupbar. These fields cannot predict global `lockgroups`
+---or every source-window rule; final acceptance still comes from Group:add and
+---its post-state check. The first standalone tile is returned separately as a
+---possible bootstrap anchor when no exposed eligible group exists.
+---The caller performs that mutation so target discovery remains a pure snapshot
+---operation and all group creation goes through group.ensure_singleton.
 ---@param windows HL.Window[]
 ---@param workspace_id integer
 ---@return HL.Group|nil target_group
-local function select_target_group(windows, workspace_id)
-    -- A grouped window is returned directly. We never pass it to Group:add;
-    -- doing that would merge its complete source group rather than one window.
+---@return HL.Window|nil bootstrap_anchor
+local function find_target_group(windows, workspace_id)
+    local seen_groups = {}
+    local bootstrap_anchor = nil
+
     for _, w in ipairs(windows) do
-        if window.is_alive(w) and w.group ~= nil then
-            log.debug("regroup: ws=%s has an existing target group", tostring(workspace_id))
-            return w.group
+        if window.is_alive(w) then
+            local existing = w.group
+            if existing == nil then
+                -- The list is spatially sorted, so the first orphan is also the
+                -- deterministic anchor if every existing group rejects additions.
+                if bootstrap_anchor == nil then bootstrap_anchor = w end
+            elseif not seen_groups[existing] then
+                -- All members of one group share a layout target and can appear
+                -- consecutively in the window list. Evaluate each native group
+                -- only once so logs and policy checks describe groups, not tabs.
+                seen_groups[existing] = true
+                if not existing.denied and not existing.locked then
+                    log.debug("regroup: ws=%s selected leftmost eligible target group",
+                        tostring(workspace_id))
+                    return existing, bootstrap_anchor
+                end
+                log.debug("regroup: ws=%s skipping target group (denied=%s locked=%s)",
+                    tostring(workspace_id), tostring(existing.denied), tostring(existing.locked))
+            end
         end
     end
 
-    local anchor = windows[1]
-    if not window.is_alive(anchor) then
-        log.warning("  leftmost bootstrap window expired on workspace %s",
-            tostring(workspace_id))
-        return nil
-    end
-    ---@cast anchor HL.Window
-
-    -- group.toggle changes membership directly and does not need visible layout
-    -- geometry, which is why this bootstrap path works on hidden workspaces.
-    log.info("  bootstrapping leftmost as new group: %s", utils.describe_window(anchor))
-    local result = hl.dispatch(hl.dsp.group.toggle({ window = anchor }))
-    if result == nil or result.ok ~= true then
-        log.warning("  failed to bootstrap group on workspace %s", tostring(workspace_id))
-        return nil
-    end
-
-    -- The dispatcher is synchronous, but an invalidated selector can still
-    -- prevent the expected state. Do not construct later policy from intent;
-    -- verify that the exact anchor now owns a real group.
-    if not window.is_alive(anchor) or anchor.group == nil then
-        log.warning("  bootstrap did not create a group on workspace %s",
-            tostring(workspace_id))
-        return nil
-    end
-
-    return anchor.group
+    return nil, bootstrap_anchor
 end
 
 ---Capture the UI state that direct group additions are about to disturb.
@@ -259,6 +255,32 @@ local function add_orphan_to_group(target_group, w, workspace_id)
     end
 
     return true
+end
+
+---Create a singleton when target discovery/bootstrap cannot produce a usable deck.
+---
+---The normal fallback is to add every orphan to one leftmost eligible group.
+---A singleton is the last resort when no existing or newly bootstrapped group can
+---be used as a common target. This keeps the user-visible invariant that every
+---ordinary tile has a groupbar without mutating a locked/denied existing group.
+---
+---Live state is revalidated because earlier bootstrap or policy checks can emit
+---synchronous callbacks. A window that moved, floated, entered fullscreen, or
+---joined another group must not be toggled from stale batch input.
+---@param w HL.Window
+---@param workspace_id integer
+---@return boolean created
+local function ensure_orphan_has_group(w, workspace_id)
+    if not window.is_alive(w) or w.group ~= nil then
+        return false
+    end
+
+    local current_ws = w.workspace
+    if current_ws == nil or current_ws.id ~= workspace_id or not window.is_tiled(w) then
+        return false
+    end
+
+    return group.ensure_singleton(w)
 end
 
 ---Resolve a fresh member userdata and its one-based index from stable identity.
@@ -510,14 +532,38 @@ function M.regroup_workspace(ws)
     log.info("Processing workspace %s with %d tiled window(s)",
         tostring(workspace_id), #windows)
 
-    local target_group = select_target_group(windows, workspace_id)
-    if target_group == nil then return end
+    local target_group, bootstrap_anchor = find_target_group(windows, workspace_id)
+    if target_group == nil and bootstrap_anchor ~= nil then
+        -- No existing group can accept additions. Create a new leftmost deck
+        -- from an orphan instead of violating locked/denied group policy or
+        -- leaving every orphan permanently standalone.
+        log.info("  bootstrapping leftmost orphan as a new target group: %s",
+            utils.describe_window(bootstrap_anchor))
+        if group.ensure_singleton(bootstrap_anchor) and window.is_alive(bootstrap_anchor) then
+            target_group = bootstrap_anchor.group
+        end
+    end
 
-    -- A denied or locked destination rejects ordinary additions. Stop once here
-    -- instead of producing one native policy error for every standalone tile.
+    if target_group == nil then
+        -- Bootstrap can fail because its selector or window state changed. Give
+        -- every still-valid orphan an independent native group rather than
+        -- guessing another mutation from stale state.
+        for _, w in ipairs(windows) do
+            ensure_orphan_has_group(w, workspace_id)
+        end
+        return
+    end
+
+    -- A freshly bootstrapped group can inherit deny policy from its anchor even
+    -- though existing denied groups were skipped during discovery. In that rare
+    -- case, preserve every remaining orphan as a singleton; repeatedly probing
+    -- the known-rejecting target would only emit native policy errors.
     if target_group.denied or target_group.locked then
-        log.info("  target group rejects additions (denied=%s locked=%s), skipping",
+        log.info("  bootstrapped target rejects additions (denied=%s locked=%s), using singletons",
             tostring(target_group.denied), tostring(target_group.locked))
+        for _, w in ipairs(windows) do
+            ensure_orphan_has_group(w, workspace_id)
+        end
         return
     end
 
@@ -530,6 +576,11 @@ function M.regroup_workspace(ws)
             added = added + 1
         end
     end
+
+    -- Do not turn a failed add into a singleton here. Lua exposes local group
+    -- flags but not Hyprland's global `lockgroups` state, so rejection cannot be
+    -- classified safely. Leaving the orphan untouched honors an unknown lock and
+    -- allows a later settled batch to retry after the user changes that state.
 
     -- Restoration is gated on confirmed post-state membership. If an external
     -- synchronous callback adds and then removes the orphan before verification,

@@ -129,12 +129,11 @@ end
 ---Three modes selected by args (mutually exclusive, EXACTLY ONE required):
 ---  * `{ direction = ... }`: group-aware reorder + cross-group merge.
 ---      Within group: hl.dsp.group.move_window (forward/backward by 1).
----      Across groups: hl.dsp.window.move with into_or_create_group. With no
----      local candidate, or when an attempted merge leaves a grouped window's
----      membership unchanged, eject that edge member into a standalone tile
----      (unless it is the sole member of its group — eject has no meaningful
----      effect on a singleton). This is intentional edge-move behavior, not
----      error recovery.
+---      Across groups: hl.dsp.window.move with into_or_create_group. A rejected
+---      directional target leaves source membership unchanged and is treated as a
+---      no-op. With no local candidate, eject the edge member and immediately
+---      create a focused singleton group, preserving the user's explicit split
+---      across later automatic reconciliation. A sole member stays unchanged.
 ---  * `{ workspace = sel, follow? = bool }`: eject from group first, then
 ---      hl.dsp.window.move with workspace selector. The selector is run
 ---      through hyprsplit translation when hyprsplit is loaded so that
@@ -186,6 +185,7 @@ function M.dsp.window.move(args)
             log.debug("  no active window, bailing")
             return
         end
+        ---@cast w HL.Window
 
         -- Workspace / monitor mode -----------------------------------------
         if target_workspace ~= nil or target_monitor ~= nil then
@@ -246,6 +246,17 @@ function M.dsp.window.move(args)
         end
 
         -- Direction mode ---------------------------------------------------
+        ---@cast direction "left"|"right"|"up"|"down"
+
+        -- A locally locked source is an explicit request not to repartition or
+        -- reorder that deck. Neither native group.move_window nor out_of_group
+        -- enforces this local flag, so preflight it before every directional
+        -- branch. This remains stricter than binds.ignore_group_lock by design.
+        if w.group ~= nil and w.group.locked then
+            log.debug("  source group is locked; leaving membership and order unchanged")
+            return
+        end
+
         local pos, size = group.position_in_group(w)
 
         -- In-group reorder.
@@ -262,32 +273,42 @@ function M.dsp.window.move(args)
             end
         end
 
-        -- Cross-group merge or eject.
+        -- Cross-group transfer or intentional split. The local-neighbor query
+        -- prevents Hyprland's monitor-direction fallback from selecting a group
+        -- on another monitor when the user is only crossing this groupbar edge.
         local has_neighbor = workspace.has_neighbor_in_direction(w, direction)
         if has_neighbor then
             log.debug("  has neighbor in %s, attempting into_or_create_group", direction)
             local before_sig = group.membership_signature(w)
-            hl.dispatch(hl.dsp.window.move({
+            local result = hl.dispatch(hl.dsp.window.move({
                 into_or_create_group = direction,
                 window = w,
             }))
             local after_sig = group.membership_signature(w)
-            if before_sig ~= nil and before_sig == after_sig then
-                -- A directional edge move that cannot produce a new group
-                -- intentionally detaches the active edge member. Treating
-                -- this as a standalone-tile move keeps the binding useful at
-                -- a group boundary; it is not a recovery from an error.
-                log.debug("  into_or_create_group no-op detected, ejecting instead")
-                group.eject(w)
+
+            if result == nil or result.ok ~= true then
+                log.warning("  directional group transfer failed: %s", utils.describe_window(w))
+            elseif before_sig == after_sig then
+                -- A spatial target existed but native policy rejected the
+                -- transfer (for example, a locked/denied target or global lock).
+                -- Ejecting here would turn "move into that group" into the
+                -- unrelated command "create another group", so preserve the
+                -- source membership and treat rejection as a deliberate no-op.
+                -- Hyprland can first wrap a standalone target in a singleton
+                -- before discovering its deny rule, so this check guarantees the
+                -- source remains unchanged, not that every target-side callback
+                -- was side-effect free.
+                log.debug("  directional group transfer was rejected; leaving source membership unchanged")
             end
         else
-            -- At a group edge with no directional candidate, detach the
-            -- active member into its own tile (multi-member groups only;
-            -- eject on a singleton is a no-op). This gives the directional
-            -- binding a useful edge action instead of silently doing nothing.
+            -- No target means crossing the groupbar edge is an explicit request
+            -- to split this member into a new deck. A bare standalone would be
+            -- indistinguishable from an accidental orphan and later regrouping
+            -- would fold it back into the leftmost group, so preserve intent as
+            -- a native singleton group immediately.
             if size ~= nil and size > 1 then
-                log.debug("  no neighbor in %s, ejecting edge member", direction)
-                group.eject(w)
+                log.debug("  no neighbor in %s, creating singleton from edge member", direction)
+                group.eject_to_singleton(w, direction)
             else
                 log.debug("  no neighbor in %s, singleton or ungrouped; leaving untouched", direction)
             end

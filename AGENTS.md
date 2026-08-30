@@ -113,10 +113,22 @@ call `hl.on` from a module body.
 - In `hyd.dsp.focus({ direction = ... })`, `direction` must be the **only**
   key. The constructor logs an error and returns NOOP otherwise.
 - `regroup_workspace` adds standalone windows directly through
-  `HL.Group:add`, so hidden and visible workspaces use the same path. Never
-  pass an already-grouped window unless whole-group merging is explicitly
+  `HL.Group:add`, so hidden and visible workspaces use the same path. It picks
+  the leftmost group whose exposed local policy is neither locked nor denied.
+  Never pass an already-grouped window unless whole-group merging is explicitly
   intended: Hyprland would move every source-group member. `HL.Group:add`
-  returns no `ActionResult`, so keep its exception and post-state checks.
+  returns no `ActionResult`, so keep its exception and post-state checks. Lua
+  cannot observe global `lockgroups`; an unclassified add rejection must not be
+  converted into a singleton that would bypass that lock.
+- Multiple existing groups are valid and are never merged automatically. A
+  directional move reorders inside a group until it crosses an edge. With a
+  same-workspace neighbor, native `into_or_create_group` transfers only that
+  member; rejection leaves source membership unchanged, although native target
+  resolution may first wrap a standalone target in a singleton. Without a
+  neighbor, `group.eject_to_singleton` preserves the explicit split as a focused
+  one-member group so later regrouping cannot mistake it for an accidental
+  orphan. A locally locked source is always a no-op even when
+  `binds.ignore_group_lock` is enabled.
 - Workspaces containing a fullscreen window are **frozen**:
   `regroup`/`ensure` early-return via `fullscreen.workspace_is_frozen`.
   This is "Strategy D" — see comments in `fullscreen.lua` and the
@@ -124,7 +136,9 @@ call `hl.on` from a module body.
   cascade-suppression state machine.
 - `group.eject` assumes the user has set
   `group.focus_removed_window = false` in Hyprland (documented as required
-  in README). It re-focuses the ejected window explicitly.
+  in README). It re-focuses the ejected window explicitly. Keep it separate from
+  `group.eject_to_singleton`: workspace/monitor moves need a bare intermediate
+  window, while a no-target directional split needs durable group membership.
 - Special workspaces (`ws.special == true`) are intentionally never
   touched by `regroup_all_workspaces`.
 - hyprsplit integration is duck-typed against `package.loaded` and cached;

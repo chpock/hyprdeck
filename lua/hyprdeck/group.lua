@@ -4,6 +4,7 @@
 
 local log = require("hyprdeck.log")
 local utils = require("hyprdeck.utils")
+local window = require("hyprdeck.window")
 
 local M = {}
 
@@ -105,6 +106,196 @@ function M.membership_signature(w)
     log.debug("group.membership_signature: %s -> [%d members]",
         utils.describe_window(w), #addrs)
     return sig
+end
+
+---Turn one live standalone tile into a real one-member native group.
+---
+---A singleton group is how hyprdeck records an intentional independent deck
+---without maintaining plugin-owned provenance. Automatic regrouping skips every
+---window with `w.group ~= nil`, so this native state survives later workspace,
+---reload, and window-open reconciliation. A bare standalone tile would instead
+---be treated as an accidental orphan and folded into the leftmost eligible group.
+---
+---The caller must establish why this tile deserves an independent group. This
+---helper only performs and verifies the native transition; it must not be used as
+---a generic fallback for grouped windows because group.toggle would dissolve
+---their existing group membership rather than create a singleton.
+---
+---`hl.dsp.group.toggle` returns an ActionResult, but successful dispatch alone
+---does not prove that the selected live object acquired the expected one-member
+---group. The complete post-state is checked because a selector can invalidate
+---between construction and dispatch, and native callbacks are synchronous.
+---@param w HL.Window|nil
+---@return boolean created
+function M.ensure_singleton(w)
+    if not window.is_alive(w) then
+        log.warning("group.ensure_singleton: window is nil or expired")
+        return false
+    end
+    ---@cast w HL.Window
+
+    if w.group ~= nil then
+        -- Returning success for an existing singleton would hide a caller bug:
+        -- this operation is specifically the standalone-to-group transition.
+        log.warning("group.ensure_singleton: refusing already-grouped window: %s",
+            utils.describe_window(w))
+        return false
+    end
+    if w.workspace == nil or not window.is_tiled(w) then
+        -- Floating/fullscreen windows are intentionally outside automatic group
+        -- topology. Creating a native group around either would bypass the same
+        -- policy enforced by settled regrouping.
+        log.warning("group.ensure_singleton: window is not a tiled workspace member: %s",
+            utils.describe_window(w))
+        return false
+    end
+
+    local stable_id = w.stable_id
+    local result = hl.dispatch(hl.dsp.group.toggle({ window = w }))
+    if result == nil or result.ok ~= true then
+        log.warning("group.ensure_singleton: group.toggle failed for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    if not window.is_alive(w) or w.group == nil then
+        log.warning("group.ensure_singleton: toggle produced no group for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    ---@type HL.Group
+    local singleton = w.group
+    local members = singleton.members
+    local current = singleton.current
+    if type(members) ~= "table" or #members ~= 1 then
+        -- Do not attempt rollback. Toggling again could dissolve a valid group
+        -- assembled by a reentrant callback and would destroy newer native state.
+        log.warning("group.ensure_singleton: unexpected post-state for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    local only_member = members[1]
+    if not window.is_alive(only_member) or not window.is_alive(current) then
+        log.warning("group.ensure_singleton: singleton member expired for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+    ---@cast only_member HL.Window
+    ---@cast current HL.Window
+    if only_member.stable_id ~= stable_id or current.stable_id ~= stable_id then
+        log.warning("group.ensure_singleton: wrong singleton member for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    log.info("Created singleton group: %s", utils.describe_window(w))
+    return true
+end
+
+---Eject an edge member in `direction` and preserve the split as a singleton group.
+---
+---Hyprland's out-of-group action leaves the moved window standalone. That is
+---sufficient for an immediate second move into a neighboring tile, but it is not
+---durable: the next automatic reconciliation sees an orphan and folds it into the
+---leftmost group. Wrapping the ejected window in a singleton makes the user's
+---explicit split part of native group topology, with no persistent ownership map.
+---
+---The direction is passed as `out_of_group = direction`, not discarded as the
+---boolean form used by ordinary workspace/monitor ejection. Hyprland uses that
+---direction to supply a requested-side focal point to the layout. Layouts that
+---consume focal points can honor the side; master/monocle/scrolling may choose
+---their own placement, so direction is a hint rather than a geometry guarantee.
+---
+---Explicit focus restoration runs only after the singleton exists. Focusing the
+---intermediate standalone from Lua would add another visibility/configure cycle
+---and let synchronous observers see the wrong final topology.
+---@param w HL.Window|nil
+---@param direction "left"|"right"|"up"|"down"
+---@return boolean created
+function M.eject_to_singleton(w, direction)
+    if not window.is_alive(w) then
+        log.warning("group.eject_to_singleton: expected a live window")
+        return false
+    end
+    ---@cast w HL.Window
+    if w.group == nil or w.workspace == nil then
+        log.warning("group.eject_to_singleton: expected a grouped workspace window")
+        return false
+    end
+    if not window.is_tiled(w) then
+        -- Validate before the irreversible out_of_group call. Checking only
+        -- afterward would leave a floating/fullscreen member detached and then
+        -- return without either the promised singleton or restored focus.
+        log.debug("group.eject_to_singleton: refusing non-tiled member: %s",
+            utils.describe_window(w))
+        return false
+    end
+
+    local stable_id = w.stable_id
+    local workspace_id = w.workspace.id
+    log.debug("group.eject_to_singleton[%s]: ejecting %s",
+        direction, utils.describe_window(w))
+
+    local eject_result = hl.dispatch(hl.dsp.window.move({
+        out_of_group = direction,
+        window = w,
+    }))
+    if eject_result == nil or eject_result.ok ~= true then
+        log.warning("group.eject_to_singleton: native eject failed for stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    if not window.is_alive(w) or w.group ~= nil then
+        -- An invalidated selector or synchronous callback can leave the window
+        -- grouped (or reattach it) despite a successful ActionResult. A source
+        -- group's local `locked` flag does not block native out_of_group, but the
+        -- dispatcher preflights it before calling this helper. Never toggle here:
+        -- doing so would dissolve the source group rather than preserve a split.
+        log.warning("group.eject_to_singleton: window remained grouped, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    local current_workspace = w.workspace
+    if current_workspace == nil
+        or current_workspace.id ~= workspace_id
+        or not window.is_tiled(w)
+    then
+        -- The synchronous eject can emit callbacks. Revalidate before toggle so
+        -- a moved, floating, or fullscreen object is not grouped from stale input.
+        log.warning("group.eject_to_singleton: window changed state after eject, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    if not M.ensure_singleton(w) then
+        return false
+    end
+
+    local focus_result = hl.dispatch(hl.dsp.focus({ window = w }))
+    if focus_result == nil or focus_result.ok ~= true then
+        log.warning("group.eject_to_singleton: failed to restore focus, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    local active = hl.get_active_window()
+    if not window.is_alive(active) then
+        log.warning("group.eject_to_singleton: focus post-state is empty, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+    ---@cast active HL.Window
+    if active.stable_id ~= stable_id then
+        log.warning("group.eject_to_singleton: focus post-state mismatch, stable_id=%s",
+            tostring(stable_id))
+        return false
+    end
+
+    return true
 end
 
 ---Force `w` out of its current group and explicitly re-focus it.

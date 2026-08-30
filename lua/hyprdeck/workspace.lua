@@ -37,11 +37,12 @@ end
 ---Check whether the workspace contains any tiled window positioned in
 ---`direction` relative to `w` (excluding `w` itself).
 ---
----Used by dispatchers.dsp.window.move to decide whether a cross-group
----merge has a candidate on the SAME monitor; if not, the moving window
----should just eject from its current group so it stays on this monitor
----instead of being sucked into an adjacent monitor's group by Hyprland's
----`binds.window_direction_monitor_fallback`.
+---Used by dispatchers.dsp.window.move to decide whether a cross-group transfer
+---has a candidate on the SAME workspace. When none exists, an edge member is
+---split into a singleton group instead of letting Hyprland's
+---`binds.window_direction_monitor_fallback` pull it into a group on another
+---monitor. When a candidate exists but native policy rejects it, the dispatcher
+---leaves source membership unchanged rather than treating rejection as absence.
 ---@param w HL.Window|nil
 ---@param direction "left"|"right"|"up"|"down"
 ---@return boolean

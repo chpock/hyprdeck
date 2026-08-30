@@ -13,19 +13,29 @@ loaded from your `hyprland.lua` like any other Lua plugin.
 
 When loaded, hyprdeck keeps one invariant on every non-special workspace:
 
-> Every standalone tiled window joins the workspace's primary tab group,
-> anchored on the leftmost existing group or tile.
+> Every ordinary tiled window is reconciled into a tab group whenever native
+> grouping policy permits. New windows normally join the focused group; any
+> orphan left after mapping joins the leftmost eligible group.
 
-Pre-existing secondary groups are left intact rather than merged implicitly.
+Multiple groupbars are intentional. Existing groups — including one-window groups
+created by moving a tab past a group edge — are left intact rather than merged
+implicitly. If every existing group is locked or denied, an orphan bootstraps a
+new group instead of modifying one of those protected groups.
 
-That happens automatically — you do not need to call anything. New windows
-get merged into the group on open. Hidden workspaces are reconciled directly;
-they do not have to become visible before standalone tiles can join their
-existing group. Floating and fullscreen windows are left alone, and a workspace that contains a
-fullscreen window is "frozen" — hyprdeck won't touch its groups until the
-window leaves fullscreen. A grouped window keeps its membership and tab
-position while fullscreen; a standalone fullscreen window is considered for
-grouping only after it returns to tiled state.
+That happens automatically — you do not need to call anything. Hyprland's native
+`group.auto_group` path adds an ordinary new window to the group of the focused
+window on the same workspace. If mapping leaves a standalone tile, settled
+reconciliation uses the leftmost group whose exposed policy allows additions.
+Hidden workspaces use the same fallback without first becoming visible.
+An unclassified native rejection, including global group lock, is not bypassed
+with a forced singleton; that orphan remains untouched until a later settled
+batch can retry. This preserves an explicit lock instead of manufacturing a new
+group behind it.
+Floating and fullscreen windows are left alone, and a workspace that contains a
+fullscreen window is "frozen" — hyprdeck won't touch its groups until the window
+leaves fullscreen. A grouped window keeps its membership and tab position while
+fullscreen; a standalone fullscreen window is considered for grouping only after
+it returns to tiled state.
 
 Production events are reconciled after their compositor transaction settles,
 not from inside the event callback. This matters when a fullscreen window is
@@ -41,9 +51,11 @@ except in three cases that are otherwise painful to script:
   (so you cross over to the neighbouring monitor as usual).
 - **Group-aware horizontal move.** Inside a group, `left`/`right` reorder
   the current tab. At the edge they attempt a native directional merge when
-  a tiled neighbour exists on the same workspace. If no such neighbour
-  exists, or the group membership remains unchanged, the active member is
-  ejected from a multi-member group; a sole member stays unchanged.
+  a tiled neighbour exists on the same workspace. A rejected target leaves
+  source membership unchanged. If no such neighbour exists, the active member
+  of an unlocked multi-member group is split into a focused one-window group;
+  a sole member stays unchanged. A locally locked source always stays unchanged,
+  even if `binds.ignore_group_lock` would let the native dispatcher bypass it.
 - **Eject-before-move.** Moving a window to another workspace or monitor
   first removes it from its group, so the receiving workspace doesn't end
   up with a foreign tab welded to its deck.
@@ -154,17 +166,21 @@ The following block is the recommended baseline. Drop it into your
 
 ```lua
 hl.config({
-  general = {
-    -- Tab groups work in any tiled layout, but `master` puts the focused
-    -- window in a fixed primary slot, which pairs naturally with
-    -- hyprdeck's "one visible card + tab strip" model.
-    layout = "master",
-  },
+  -- OPTIONAL. Hyprdeck works with any tiled layout. Uncomment this block if
+  -- you want one groupbar to occupy the master area while additional
+  -- groupbars form the slave stack. Each group is one layout target, so
+  -- switching tabs or focusing another group does not automatically promote
+  -- that group to the master area; Hyprland's master-layout policy controls
+  -- which target is master.
+  -- general = {
+  --   layout = "master",
+  -- },
 
   group = {
-    -- REQUIRED. New tiled windows automatically merge into the existing
-    -- group. Without this, hyprdeck would have to merge every window
-    -- after window.open and you'd see a flicker as the layout settles.
+    -- REQUIRED. New tiled windows automatically merge into the focused
+    -- group on the same workspace. Without this, hyprdeck would have to
+    -- merge every window after window.open and you'd see a flicker as the
+    -- layout settles.
     auto_group = true,
 
     -- REQUIRED. When a window is removed from a group, leave focus on
@@ -172,12 +188,30 @@ hl.config({
     -- explicitly re-focuses the moved window itself.
     focus_removed_window = false,
 
-    -- Recommended. New tabs land right after the currently focused one
-    -- instead of at the end of the strip.
+    -- Recommended, but not required (and true by default in Hyprland).
+    -- With true, a newly opened window or a window moved into an existing
+    -- group is inserted immediately after that group's current tab. This
+    -- keeps related arrivals close to the tab you were using. With false,
+    -- the same window is appended at the end of the group instead. It still
+    -- joins the correct group and becomes its current/focused member; only
+    -- its position in the tab strip changes. Both values produce the same
+    -- result when the target is a one-window group, because "after current"
+    -- and "at the end" are then the same insertion position.
     insert_after_current = true,
 
-    -- Recommended. When a window is sent to another workspace it merges
-    -- into that workspace's group instead of arriving as a loose tile.
+    -- Recommended, but not required (false by default in Hyprland).
+    -- With true, a workspace/monitor move immediately joins the moved window
+    -- to the destination's group when that workspace has exactly one visible
+    -- grouped tile and the group accepts it. This avoids leaving a loose tile
+    -- on a hidden destination, where no activation event would immediately
+    -- request reconciliation. With false, the move still succeeds: hyprdeck
+    -- bootstraps a one-window group on an empty destination, while a window
+    -- moved to a non-empty destination remains standalone until a later
+    -- subscribed event (such as workspace activation, window open, or config
+    -- refresh) reconciles it into the leftmost eligible group. When the
+    -- destination already has multiple groupbars, Hyprland cannot choose one
+    -- for this option, so neither value causes an immediate native merge;
+    -- later hyprdeck reconciliation still uses the leftmost eligible fallback.
     group_on_movetoworkspace = true,
 
     -- The tab strip is the surface you're actually looking at, so it's
@@ -185,6 +219,8 @@ hl.config({
     -- to swap colours and sizes; hyprdeck doesn't require any of it.
     groupbar = {
       enabled            = true,
+      -- REQUIRED for visible one-window decks created by an edge split.
+      disable_when_only  = false,
       render_titles      = true,
       scrolling          = true,
       middle_click_close = true,
@@ -303,9 +339,14 @@ Exactly one of `direction` / `workspace` / `monitor` is required.
 - `{ direction = "left" | "right" | "up" | "down" }` — group-aware move.
   Within the group, reorders by one slot. At the edge, attempts a native
   directional merge when a tiled neighbour exists on the same workspace.
-  With no such neighbour, or if group membership remains unchanged, the
-  active member is ejected from a multi-member group; a sole member stays
-  unchanged.
+  A locally locked source is always a no-op, regardless of
+  `binds.ignore_group_lock`. If native policy rejects the target, source
+  membership stays unchanged (a previously standalone target may already have
+  become a singleton during native target resolution).
+  With no neighbour, the active member of a multi-member group is ejected
+  directionally and immediately wrapped in a focused singleton group, so the
+  split survives later reconciliation and can accept newly opened windows.
+  A sole member stays unchanged.
 - `{ workspace = sel, follow? = bool }` — eject from the current group,
   then `hl.dsp.window.move` to `sel`. `sel` is run through hyprsplit
   translation when hyprsplit is loaded.
