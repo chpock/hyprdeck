@@ -145,7 +145,11 @@ local hyd = require("hyprdeck").setup({
 misconfigured binding is hard to miss. Setting `log_level = "trace"`
 additionally subscribes a set of read-only event handlers that log
 window/workspace transitions — useful when reporting a bug, noisy
-otherwise.
+otherwise. Each trace window snapshot includes immutable identity, internal and
+client fullscreen modes, handler routing, pin/fullscreen conversion state, and
+Hyprland's raw `allowed_over_fullscreen` override flag. That flag is not the full
+effective visibility decision: the fullscreen owner, pinned windows, and members
+of the owner's group are admitted through separate native conditions.
 
 ### Debugging
 

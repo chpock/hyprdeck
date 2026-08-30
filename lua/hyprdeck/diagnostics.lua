@@ -18,6 +18,41 @@ local window = require("hyprdeck.window")
 
 local M = {}
 
+---Log one complete, consistently ordered state snapshot for a live window.
+---
+---Every caller performs window.is_alive immediately before this helper and does
+---not dispatch between the guard and the snapshot. Keeping the guard at the event
+---boundary makes an expired callback produce one controlled event line instead of
+---one native warning for every field read below. The helper intentionally does
+---not mutate or derive policy from these fields: pin/fullscreen visibility state
+---is evidence for diagnosis, not an input to regrouping or cascade correction.
+---
+---Stable identity is logged alongside the human-readable address because native
+---addresses can be reused after destruction, while fullscreen reducer records and
+---deferred stableid selectors use the immutable ID. Internal/client modes and the
+---handler are kept on the same line so syncfullscreen and handler migration are
+---visible without correlating different log formats.
+---@param w HL.Window
+local function trace_window_state(w)
+    local ws = w.workspace
+    log.trace(
+        "  state: stable_id=%s ws=%s grouped=%s floating=%s mapped=%s "
+            .. "fullscreen=%s client=%s handler=%s pinned=%s "
+            .. "pin_fullscreened=%s allowed_over_fullscreen=%s",
+        tostring(w.stable_id),
+        tostring(ws and ws.id),
+        tostring(window.is_grouped(w)),
+        tostring(w.floating),
+        tostring(w.mapped),
+        tostring(w.fullscreen),
+        tostring(w.fullscreen_client),
+        tostring(w.fullscreen_handler),
+        tostring(w.pinned),
+        tostring(w.pin_fullscreened),
+        tostring(w.allowed_over_fullscreen)
+    )
+end
+
 ---Subscribe all diagnostic event handlers. Call ONCE from hyprdeck.setup()
 ---when trace logging is desired. Subscribing twice would register duplicate
 ---handlers and produce duplicate log lines.
@@ -30,11 +65,7 @@ function M.subscribe()
             return
         end
         log.trace("EVENT window.active: %s", utils.describe_window(w))
-        log.trace("  state: ws=%s grouped=%s fullscreen=%s floating=%s",
-            tostring(w.workspace and w.workspace.id),
-            tostring(window.is_grouped(w)),
-            tostring(w.fullscreen),
-            tostring(w.floating))
+        trace_window_state(w)
     end)
 
     hl.on("window.open_early", function(w)
@@ -43,12 +74,7 @@ function M.subscribe()
             return
         end
         log.trace("EVENT window.open_early: %s", utils.describe_window(w))
-        log.trace("  state: ws=%s floating=%s fullscreen=%s mapped=%s grouped=%s",
-            tostring(w.workspace and w.workspace.id),
-            tostring(w.floating),
-            tostring(w.fullscreen),
-            tostring(w.mapped),
-            tostring(window.is_grouped(w)))
+        trace_window_state(w)
     end)
 
     hl.on("window.move_to_workspace", function(w)
@@ -57,11 +83,7 @@ function M.subscribe()
             return
         end
         log.trace("EVENT window.move_to_workspace: %s", utils.describe_window(w))
-        log.trace("  state: ws=%s grouped=%s fullscreen=%s floating=%s",
-            tostring(w.workspace and w.workspace.id),
-            tostring(window.is_grouped(w)),
-            tostring(w.fullscreen),
-            tostring(w.floating))
+        trace_window_state(w)
     end)
 
     hl.on("window.update_rules", function(w)
@@ -70,11 +92,7 @@ function M.subscribe()
             return
         end
         log.trace("EVENT window.update_rules: %s", utils.describe_window(w))
-        log.trace("  state: ws=%s grouped=%s fullscreen=%s floating=%s",
-            tostring(w.workspace and w.workspace.id),
-            tostring(window.is_grouped(w)),
-            tostring(w.fullscreen),
-            tostring(w.floating))
+        trace_window_state(w)
     end)
 
     hl.on("window.pin", function(w)
@@ -83,12 +101,7 @@ function M.subscribe()
             return
         end
         log.trace("EVENT window.pin: %s", utils.describe_window(w))
-        log.trace("  state: ws=%s grouped=%s fullscreen=%s floating=%s pinned=%s",
-            tostring(w.workspace and w.workspace.id),
-            tostring(window.is_grouped(w)),
-            tostring(w.fullscreen),
-            tostring(w.floating),
-            tostring(w.pinned))
+        trace_window_state(w)
     end)
 end
 

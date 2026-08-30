@@ -10,6 +10,7 @@
 
 local log = require("hyprdeck.log")
 local group = require("hyprdeck.group")
+local window = require("hyprdeck.window")
 
 local M = {}
 
@@ -260,16 +261,42 @@ function M.repair_close_cascades(workspace_id)
             -- stableid: is available in Hyprland v0.56 and avoids both address
             -- reuse and retaining a candidate userdata across the timer boundary.
             local candidate = hl.get_window("stableid:" .. tostring(record.candidate_id))
-            local valid = candidate ~= nil
-                and candidate.workspace ~= nil
-                and candidate.workspace.id == workspace_id
-                and candidate.group ~= nil
-                and candidate.fullscreen == record.mode
-                and candidate.fullscreen_handler == record.handler
+            local candidate_alive = window.is_alive(candidate)
+            local candidate_workspace_id = nil
+            local candidate_grouped = nil
+            local candidate_mode = nil
+            local candidate_client_mode = nil
+            local candidate_handler = nil
+            local candidate_stable_id = nil
+            local candidate_pin_fullscreened = nil
+            local candidate_allowed_over_fullscreen = nil
+
+            if candidate_alive then
+                ---@cast candidate HL.Window
+                local candidate_ws = candidate.workspace
+                candidate_workspace_id = candidate_ws and candidate_ws.id or nil
+                candidate_grouped = candidate.group ~= nil
+                candidate_mode = candidate.fullscreen
+                candidate_client_mode = candidate.fullscreen_client
+                candidate_handler = candidate.fullscreen_handler
+                candidate_stable_id = candidate.stable_id
+                candidate_pin_fullscreened = candidate.pin_fullscreened
+                candidate_allowed_over_fullscreen = candidate.allowed_over_fullscreen
+            end
+
+            -- Build validity from the exact snapshot logged on rejection. Keeping
+            -- one field list for both purposes prevents a future condition change
+            -- from leaving diagnostics that omit or contradict the checked value.
+            local valid = candidate_alive
+                and candidate_workspace_id == workspace_id
+                and candidate_grouped == true
+                and candidate_mode == record.mode
+                and candidate_handler == record.handler
                 and record.source_exited
-                and candidate.stable_id == record.expected_candidate_id
+                and candidate_stable_id == record.expected_candidate_id
 
             if valid then
+                ---@cast candidate HL.Window
                 log.info("Suppressing fullscreen cascade on %s (handler=%s layout_aware=%s)",
                     tostring(candidate), tostring(record.handler), tostring(layout_aware))
                 local result = hl.dispatch(hl.dsp.window.fullscreen({
@@ -288,8 +315,31 @@ function M.repair_close_cascades(workspace_id)
                         tostring(record.candidate_id))
                 end
             else
-                log.debug("fullscreen.repair_close_cascades: ws=%s candidate_stable_id=%s no longer matches",
-                    tostring(workspace_id), tostring(record.candidate_id))
+                -- Keep non-causal fields in diagnostics only. Client mode,
+                -- pin_fullscreened, and allowed_over_fullscreen explain surprising
+                -- native transitions but are not reliable evidence of origin and
+                -- therefore must never become correction match conditions.
+                log.debug(
+                    "fullscreen.repair_close_cascades: candidate rejected "
+                        .. "alive=%s actual_id=%s expected_id=%s actual_ws=%s expected_ws=%s "
+                        .. "grouped=%s actual_mode=%s expected_mode=%s client=%s "
+                        .. "actual_handler=%s expected_handler=%s source_exited=%s "
+                        .. "pin_fullscreened=%s allowed_over_fullscreen=%s",
+                    tostring(candidate_alive),
+                    tostring(candidate_stable_id),
+                    tostring(record.expected_candidate_id),
+                    tostring(candidate_workspace_id),
+                    tostring(workspace_id),
+                    tostring(candidate_grouped),
+                    tostring(candidate_mode),
+                    tostring(record.mode),
+                    tostring(candidate_client_mode),
+                    tostring(candidate_handler),
+                    tostring(record.handler),
+                    tostring(record.source_exited),
+                    tostring(candidate_pin_fullscreened),
+                    tostring(candidate_allowed_over_fullscreen)
+                )
             end
         end
     end
