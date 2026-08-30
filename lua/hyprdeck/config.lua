@@ -8,23 +8,31 @@ local utils = require("hyprdeck.utils")
 
 local M = {}
 
+---@alias hyprdeck.LogLevel "error"|"warning"|"info"|"debug"|"trace"
+
+---User-supplied overrides. Every field is optional because omitted values are
+---filled from M.defaults on each apply rather than inherited from prior calls.
 ---@class hyprdeck.Config
----@field log_level "error"|"warning"|"info"|"debug"|"trace"
+---@field log_level? hyprdeck.LogLevel
+
+---The complete internal config after defaults and user overrides are merged.
+---@class hyprdeck.ResolvedConfig
+---@field log_level hyprdeck.LogLevel
 
 ---Default values for every config key.
----@type hyprdeck.Config
+---@type hyprdeck.ResolvedConfig
 M.defaults = {
     log_level = "info",
 }
 
 ---Currently active config (defaults merged with user input).
----@type hyprdeck.Config
-M.current = {}
+---@type hyprdeck.ResolvedConfig
+M.current = utils.deep_extend(M.defaults, {})
 
 ---Merge `user_config` over the defaults into M.current. Idempotent: each
 ---call REPLACES M.current rather than accumulating, so a later setup()
 ---can change the active config without leftover state.
----@param user_config table|nil
+---@param user_config hyprdeck.Config?
 function M.apply(user_config)
     M.current = utils.deep_extend(M.defaults, user_config or {})
 end
@@ -35,8 +43,5 @@ end
 function M.get(key)
     return M.current[key]
 end
-
--- Pre-apply defaults so M.get returns valid values before setup() runs.
-M.apply(nil)
 
 return M

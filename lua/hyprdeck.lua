@@ -76,9 +76,6 @@ maybe_subscribe_diagnostics()
 -- safe to expose them at module-load time.
 M.dsp = require("hyprdeck.dispatchers").dsp
 
----@class hyprdeck.Config
----@field log_level "error"|"warning"|"info"|"debug"|"trace"
-
 ---Reconfigure hyprdeck. OPTIONAL — the module is already initialized
 ---with safe defaults at `require()` time, so calling setup() is only
 ---needed when you want to override configuration.

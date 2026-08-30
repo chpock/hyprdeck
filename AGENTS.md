@@ -90,7 +90,7 @@ call `hl.on` from a module body.
 - Public functions carry LuaCATS annotations (`---@param`, `---@return`,
   `---@class`). `HL.Window`, `HL.Workspace`, etc. come from the stub.
 - All log output goes through `hyprdeck.log` (`error` / `warning` / `info`
-  / `debug` / `trace`). `log.error` also pops a sticky red Hyprland
+  / `debug` / `trace`). `log.error` also pops a 10-second red Hyprland
   notification, so reserve it for user-actionable misconfiguration.
 - Dispatcher constructors in `lua/hyprdeck/dispatchers.lua` must **always
   return a function** (use the module-local `NOOP` on validation failure).

@@ -1,7 +1,7 @@
 -- hyprdeck.log — leveled logging.
 --
 -- Severity ordering (ascending):
---   error    1    notify_error + sticky Hyprland notification (always printed)
+--   error    1    notify_error + 10-second Hyprland notification (always printed)
 --   warning  2    yellow warning text (alias: "warn")
 --   info     3    user-facing milestones
 --   debug    4    verbose trace ("[hyprdeck debug] ...")
@@ -75,7 +75,10 @@ function M.error(fmt, ...)
     pcall(function()
         hl.notification.create({
             text = msg,
-            duration = "10000",
+            -- `timeout` is the canonical v0.56 field. The runtime also accepts
+            -- legacy aliases, but a numeric value keeps the call aligned with
+            -- HL.NotificationOptions without changing the 10-second behavior.
+            timeout = 10000,
             icon = 3,
             color = "rgb(ff0000)",
         })

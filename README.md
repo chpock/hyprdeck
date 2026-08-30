@@ -149,7 +149,7 @@ local hyd = require("hyprdeck").setup({
 | ----------- | ------ | -------- | ---------------------------------------------- |
 | `log_level` | string | `"info"` | Verbosity of Hyprland-log output (see below).  |
 
-`error`s also surface as a sticky red Hyprland notification, so a
+`error`s also surface as a 10-second red Hyprland notification, so a
 misconfigured binding is hard to miss. Setting `log_level = "trace"`
 additionally subscribes a set of read-only event handlers that log
 window/workspace transitions — useful when reporting a bug, noisy
