@@ -138,6 +138,20 @@ flush = function()
             tostring(workspace_id), describe_reasons(entry))
 
         local ok, err = xpcall(function()
+            local managed_workspace = hl.get_workspace(workspace_id)
+            if managed_workspace == nil or managed_workspace.special then
+                -- Event handlers already exclude special workspaces. Keep this
+                -- effect-boundary guard so a future producer cannot turn a queued
+                -- scratchpad id into automatic fullscreen or membership changes.
+                -- repair_close_cascades clears any accidental record and performs
+                -- its own identical policy check before dispatching.
+                fullscreen.repair_close_cascades(workspace_id)
+                fullscreen.mark_settled(workspace_id)
+                log.trace("coordinator.flush: dropping unmanaged workspace id=%s",
+                    tostring(workspace_id))
+                return
+            end
+
             -- Fullscreen inheritance must be repaired before regrouping. The
             -- unset dispatcher is synchronous and can enqueue another event.
             fullscreen.repair_close_cascades(workspace_id)

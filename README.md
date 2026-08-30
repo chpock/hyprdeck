@@ -37,6 +37,14 @@ leaves fullscreen. A grouped window keeps its membership and tab position while
 fullscreen; a standalone fullscreen window is considered for grouping only after
 it returns to tiled state.
 
+Automatic reconciliation and fullscreen close-cascade repair intentionally skip
+special workspaces. This ownership boundary does **not** disable explicit
+`hyd.dsp.*` commands: the same focus and move bindings continue to work with a
+special source or destination according to their normal contracts, so users do
+not need separate native hotkeys for scratchpads. Hyprland's required global
+`group.auto_group` setting can also group eligible windows on an active special
+workspace independently of hyprdeck's automatic reconciliation.
+
 Production events are reconciled after their compositor transaction settles,
 not from inside the event callback. This matters when a fullscreen window is
 closing: it prevents an already-closing standalone window from being inserted

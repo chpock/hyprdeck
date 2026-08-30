@@ -52,17 +52,18 @@ function M.subscribe()
             tostring(w.mapped),
             tostring(window.is_grouped(w)))
 
-        if w.workspace ~= nil then
+        local ws = w.workspace
+        if ws ~= nil and not ws.special then
             -- Even a non-fullscreen open can trigger group.auto_group and emit
             -- nested events. Queueing avoids reconciling its half-built target.
-            coordinator.request(w.workspace.id, "window.open")
+            coordinator.request(ws.id, "window.open")
         end
     end)
 
     hl.on("workspace.active", function(ws)
         log.debug("EVENT workspace.active: ws=%s", tostring(ws and ws.id))
         if ws == nil then ws = hl.get_active_workspace() end
-        if ws == nil then return end
+        if ws == nil or ws.special then return end
 
         -- Workspace activation can occur inside a focus dispatcher. Deferring
         -- prevents the activation transaction from observing our group edits.
@@ -113,12 +114,18 @@ function M.subscribe()
             tostring(w.fullscreen_client),
             tostring(w.fullscreen_handler))
 
-        if w.workspace == nil then return end
+        local ws = w.workspace
+        if ws == nil or ws.special then
+            -- Event diagnostics may observe a scratchpad, but production reducers
+            -- and the coordinator own no automatic effects there. Explicit
+            -- hyd.dsp.* calls remain user-operated and are deliberately unaffected.
+            return
+        end
 
         -- The reducer only records causal evidence here. Performing the unset
         -- synchronously would be another mutation inside FullscreenController.
         fullscreen.note_fullscreen(w)
-        coordinator.request(w.workspace.id, "window.fullscreen")
+        coordinator.request(ws.id, "window.fullscreen")
     end)
 
     hl.on("window.close", function(w)
@@ -136,13 +143,14 @@ function M.subscribe()
             tostring(w.fullscreen_client),
             tostring(w.fullscreen_handler))
 
-        if w.workspace ~= nil then
+        local ws = w.workspace
+        if ws ~= nil and not ws.special then
             -- Hyprland emits close before clearing fullscreen and before asking
             -- for nextInGroup. Snapshotting now preserves the only reliable
             -- causal link, while deferring all effects prevents creating a new
             -- group successor for an originally standalone closing window.
             fullscreen.note_close(w)
-            coordinator.request(w.workspace.id, "window.close")
+            coordinator.request(ws.id, "window.close")
         end
     end)
 

@@ -148,8 +148,13 @@ call `hl.on` from a module body.
   policy, and a durable singleton; direct `Group:remove` exposes no direction.
   `group.focus_removed_window = false` remains required for the clean
   intermediate focus behavior of that directional path.
-- Special workspaces (`ws.special == true`) are intentionally never
-  touched by `regroup_all_workspaces`.
+- Special workspaces (`ws.special == true`) are outside automatic ownership:
+  production event reducers, the coordinator, and global regrouping must not
+  reconcile groups or repair fullscreen state there. This exclusion does not
+  apply to explicit `hyd.dsp.*` invocations; those remain the user's single
+  focus/move hotkey surface and must work with special sources and destinations
+  according to their normal dispatcher contracts. Native `group.auto_group` is
+  also global and may group special-workspace windows independently.
 - hyprsplit integration is duck-typed against `package.loaded` and cached;
   reset via `hyprsplit.reset_cache()` (already wired into
   `config.reloaded`). There's no required load order between hyprdeck and

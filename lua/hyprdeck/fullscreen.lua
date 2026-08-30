@@ -80,6 +80,7 @@ function M.note_close(w)
     local ws = w.workspace
     local source_id = w.stable_id
     if ws == nil
+        or ws.special
         or source_id == nil
         or mode == nil
         or mode == 0
@@ -140,7 +141,10 @@ function M.note_fullscreen(w)
     local handler = w.fullscreen_handler
     local ws = w.workspace
     local candidate_id = w.stable_id
-    if ws == nil or candidate_id == nil or mode == nil then
+    if ws == nil or ws.special or candidate_id == nil or mode == nil then
+        -- Native fullscreen transitions on scratchpads are not hyprdeck causal
+        -- evidence. Explicit dispatcher calls remain available, but automatic
+        -- close-cascade repair must never be armed from a special workspace.
         return
     end
 
@@ -250,6 +254,16 @@ function M.repair_close_cascades(workspace_id)
         return
     end
 
+    -- Re-resolve policy at effect time rather than trusting event-time evidence.
+    -- A future producer must not bypass the event guards and dispatch an automatic
+    -- fullscreen unset on a special workspace after the settlement boundary.
+    local settled_workspace = hl.get_workspace(workspace_id)
+    if settled_workspace == nil or settled_workspace.special then
+        log.trace("fullscreen.repair_close_cascades: dropping unmanaged workspace id=%s",
+            tostring(workspace_id))
+        return
+    end
+
     for _, record in pairs(workspace_records) do
         local mode = dispatcher_mode(record.mode)
         local layout_aware = handler_layout_aware(record.handler)
@@ -260,7 +274,10 @@ function M.repair_close_cascades(workspace_id)
         then
             -- stableid: is available in Hyprland v0.56 and avoids both address
             -- reuse and retaining a candidate userdata across the timer boundary.
-            local candidate = hl.get_window("stableid:" .. tostring(record.candidate_id))
+            -- Its suffix is parsed as hexadecimal by Hyprland; decimal tostring
+            -- would silently resolve the wrong window once an id contains 10-15.
+            local candidate = hl.get_window(string.format(
+                "stableid:%x", record.candidate_id))
             local candidate_alive = window.is_alive(candidate)
             local candidate_workspace_id = nil
             local candidate_grouped = nil
