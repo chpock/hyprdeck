@@ -1,3 +1,5 @@
+
+
 # hyprdeck
 
 A small Lua library for [Hyprland](https://github.com/hyprwm/hyprland) that
@@ -51,8 +53,9 @@ closing: it prevents an already-closing standalone window from being inserted
 into a group and becoming an artificial `nextInGroup` fullscreen successor.
 
 On top of that, hyprdeck ships replacements for Hyprland's `focus` and
-`window.move` dispatchers. They behave like the originals everywhere
-except in three cases that are otherwise painful to script:
+`window.move` dispatchers. The `focus` replacement behaves like the
+original everywhere; the `window.move` replacement implements only the
+move-related cases below, which are otherwise painful to script:
 
 - **Group-aware horizontal focus.** Inside a multi-tab group, `left`/`right`
   cycle through tabs; at the edge they fall through to spatial focus
