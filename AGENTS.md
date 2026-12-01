@@ -110,10 +110,17 @@ call `hl.on` from a module body.
   If the code also serves current versions, identify just the legacy behavior
   that can go. When dropping a version, search `rg -nF 'COMPAT(Hyprland ' -g '*.lua'`
   and remove or narrow each workaround no longer needed by supported versions.
-- Non-obvious orchestration and native side effects need explanatory comments.
-  Document what the block does, why its ordering and guards are required, and
-  why an apparently simpler alternative would violate an invariant. Do not
-  compress rationale merely to keep comments short.
+- Before editing code, read the comments that explain the affected behavior.
+  Preserve explanations that still apply and move them with the code. If only
+  part of an explanation is outdated, revise just that part. If a proposed
+  change conflicts with a documented requirement, get the operator's approval
+  for the behavior change before revising the code or its comment.
+- Document new or changed non-obvious logic in a comment next to the code.
+  Explain what the block does and why it works this way. For orchestration and
+  native side effects, explain why the ordering and guards matter. If a simpler
+  alternative looks valid, explain what it would break. A README entry or task
+  report does not replace the code comment. Do not compress rationale merely
+  to keep comments short.
 
 ## Behaviour gotchas an agent will otherwise re-discover
 
