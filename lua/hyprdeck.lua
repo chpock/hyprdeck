@@ -48,9 +48,14 @@ local log = require("hyprdeck.log")
 config.apply(nil)
 log.set_level(config.get("log_level"))
 
--- Subscribe production handlers once, at module-load. Lua's `require`
--- caches the module, so this runs exactly once per Lua state regardless
--- of how many places call require("hyprdeck").
+-- Register production handlers at module load, not in setup(). A second
+-- require("hyprdeck") normally returns the table cached in package.loaded.
+-- On reload, Hyprland 0.56 and 0.57.0 clear user entries from that cache
+-- before checking the main file's syntax. If the check fails, the old
+-- handlers stay active. A fresh require("hyprdeck") then registers a second
+-- set alongside them. Hyprland removes the old handlers when it replaces
+-- the Lua state; unsubscribing on 0.57's config.unload would be too early
+-- because it fires before the check.
 require("hyprdeck.events").subscribe()
 
 -- Diagnostics are heavy and only useful at trace level. We subscribe them

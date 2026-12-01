@@ -83,13 +83,18 @@ function M.subscribe()
 
     hl.on("config.reloaded", function()
         log.info("Config reload detected, waiting for native property refresh")
+        -- On a successful reload, config.reloaded reaches the new handlers.
+        -- If the main file fails its initial syntax check, the old handlers
+        -- receive it instead. In that retained state a workspace binding may
+        -- use its untranslated selector after this reset: Hyprland has already
+        -- removed hyprsplit from package.loaded. Discard pending work in
+        -- either case.
         hyprsplit.reset_cache()
         coordinator.reset_state()
 
-        -- The Lua state is fresh after a full reload, but resetting explicitly
-        -- also makes this handler correct if Hyprland emits reload dynamically.
-        -- REFRESH_ALL is still pending when this event fires, so queueing here
-        -- could reconcile rules, layouts, or decorations in an intermediate state.
+        -- Hyprland schedules REFRESH_ALL before emitting config.reloaded.
+        -- Wait for config.props_refreshed before queueing a regroup: rules,
+        -- layouts and decorations may not have been refreshed yet.
         reload_pending = true
     end)
 
