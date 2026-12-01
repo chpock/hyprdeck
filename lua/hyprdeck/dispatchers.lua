@@ -127,7 +127,7 @@ end
 ---Window-move dispatcher.
 ---
 ---Three modes selected by args (mutually exclusive, EXACTLY ONE required):
----  * `{ direction = ... }`: group-aware reorder + cross-group merge.
+---  * `{ direction = ... }`: reorder, transfer one tab, or split it into a new group.
 ---      Within group: hl.dsp.group.move_window (forward/backward by 1).
 ---      Across groups: hl.dsp.window.move with into_or_create_group. A rejected
 ---      directional target leaves source membership unchanged and is treated as a
@@ -233,11 +233,26 @@ function M.dsp.window.move(args)
             -- bootstrap a new group on the source workspace.
             local source_workspace = w.workspace
 
+            -- The Lua API has no single action to detach a tab and move it to a
+            -- workspace or monitor. Adding `out_of_group` to the move arguments
+            -- would not detach it: `hl.dsp.window.move` selects the workspace
+            -- or monitor action first.
+            --
+            -- A workspace selector can create its destination after the detach
+            -- check but before the native move. A `workspace.created` listener
+            -- (0.56.x) or a `workspace.created_early` listener (0.57) can then
+            -- put `w` back in a group, causing Hyprland to move the whole group.
+            -- On this path 0.57 calls ready() after the move; if it emits
+            -- `workspace.created`, its listeners still run before dispatch
+            -- returns. A monitor selector uses the monitor's existing active
+            -- workspace instead of creating one.
+            --
             -- `hl.dispatch` calls the Lua dispatcher synchronously. When it
             -- returns, Hyprland has completed moveToWorkspace, including the
             -- window's workspace/monitor updates and layout-target placement.
-            -- Reading `w.workspace` below therefore yields the destination,
-            -- rather than a queued or stale source workspace.
+            -- Read `w.workspace` for the window's actual workspace at return.
+            -- It can differ from the requested destination if a synchronous
+            -- listener has already moved the window again.
             local result = hl.dispatch(hl.dsp.window.move(dispatch_args))
 
             if result and result.ok then
@@ -287,13 +302,18 @@ function M.dsp.window.move(args)
             end
         end
 
-        -- Cross-group transfer or intentional split. The local-neighbor query
-        -- prevents Hyprland's monitor-direction fallback from selecting a group
-        -- on another monitor when the user is only crossing this groupbar edge.
+        -- Skip the native search when no tiled window lies in this direction on
+        -- the source workspace: Hyprland could otherwise fall back to another
+        -- monitor instead of splitting the tab. A local candidate only enables
+        -- the search; Hyprland receives a direction, not the candidate window.
         local has_neighbor = workspace.has_neighbor_in_direction(w, direction)
         if has_neighbor then
             log.debug("  has neighbor in %s, attempting into_or_create_group", direction)
             local before_sig = group.membership_signature(w)
+            -- On a successful transfer, `into_or_create_group` removes `w` from
+            -- its group (if any) before adding it to the target. Calling the
+            -- target's `Group:add` with a still-grouped `w` would move every
+            -- source tab instead.
             local result = hl.dispatch(hl.dsp.window.move({
                 into_or_create_group = direction,
                 window = w,

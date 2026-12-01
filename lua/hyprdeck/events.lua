@@ -2,8 +2,8 @@
 --
 -- M.subscribe() is called ONCE from hyprdeck setup. Its handlers only capture
 -- primitive state and queue work:
---     window.open       — queue bootstrap/regroup after map settles
---     workspace.active  — queue lazy regroup of newly visible workspaces
+--     window.open       — queue bootstrap/regroup for the next timer tick
+--     workspace.active  — queue a regroup on workspace activation
 --     config.reloaded   — reset caches/state + arm the reload latch
 --     config.props_refreshed — queue reconcile after property refresh finishes
 --     window.fullscreen — record possible inheritance + queue settlement
@@ -56,8 +56,13 @@ function M.subscribe()
 
         local key = workspace.key(ws)
         if key ~= nil then
-            -- Even a non-fullscreen open can trigger group.auto_group and emit
-            -- nested events. Queueing avoids reconciling its half-built target.
+            -- In 0.56.0 this Lua event fires before Hyprland handles initial
+            -- focus and requested fullscreen. Since 0.56.1 it fires from
+            -- openLate, after those steps but still inside mapWindow(). In
+            -- 0.57 the workspace's ready() call follows openLate.
+            -- Even a non-fullscreen open can emit nested events via group.auto_group.
+            -- Queue only the workspace key so the coordinator reads live group
+            -- and fullscreen state after mapWindow() returns.
             coordinator.request(key, "window.open")
         end
     end)
@@ -70,6 +75,9 @@ function M.subscribe()
 
         -- Workspace activation can occur inside a focus dispatcher. Deferring
         -- prevents the activation transaction from observing our group edits.
+        -- In 0.57, monitor:set_workspace() can show an existing workspace on
+        -- an unfocused monitor without emitting workspace.active. If nothing
+        -- is queued there, a loose tile waits for another subscribed event.
         coordinator.request(key, "workspace.active")
     end)
 

@@ -65,11 +65,12 @@ except in three cases that are otherwise painful to script:
   cycle through tabs; at the edge they fall through to spatial focus
   (so you cross over to the neighbouring monitor as usual).
 - **Group-aware horizontal move.** Inside a group, `left`/`right` reorder
-  the current tab. At the edge they attempt a native directional merge when
-  a tiled neighbour exists on the same workspace. A rejected target leaves
-  source membership unchanged. If no such neighbour exists, the active member
-  of an unlocked multi-member group is split into a focused one-window group;
-  a sole member stays unchanged. A locally locked source always stays unchanged,
+  the current tab. At the edge, if a tiled window lies in that direction on
+  the same workspace, hyprdeck asks Hyprland to transfer the tab. A rejected
+  target leaves source membership unchanged. If no such window exists, the
+  active member of an unlocked multi-member group is split into a focused
+  one-window group; a sole member stays unchanged. A locally locked source
+  always stays unchanged,
   even if `binds.ignore_group_lock` would let the native dispatcher bypass it.
 - **Detach-before-move.** Moving a window to another workspace or monitor
   directly removes only that member from its group before the destination move,
@@ -83,8 +84,8 @@ except in three cases that are otherwise painful to script:
 
 ## Installation
 
-For a fresh install from the `main` branch, clone the repo into your Hyprland
-config directory:
+This Git repository is the project's only distribution channel. To install from
+`main`, clone it into your Hyprland config directory:
 
 ```sh
 git clone https://github.com/chpock/hyprdeck ~/.config/hypr/hyprdeck
@@ -343,8 +344,8 @@ hl.bind(mod .. " + right", hyd.dsp.focus({ direction = "right" }))
 hl.bind(mod .. " + up",    hyd.dsp.focus({ direction = "up"    }))
 hl.bind(mod .. " + down",  hyd.dsp.focus({ direction = "down"  }))
 
--- Group-aware move. Reorders inside the group; at the edge merges with
--- the neighbour group or ejects.
+-- Group-aware move. Reorder the active tab, try to transfer it in the chosen
+-- direction, or split it into a group of its own.
 hl.bind(mod .. " + SHIFT + left",  hyd.dsp.window.move({ direction = "left"  }))
 hl.bind(mod .. " + SHIFT + right", hyd.dsp.window.move({ direction = "right" }))
 hl.bind(mod .. " + SHIFT + up",    hyd.dsp.window.move({ direction = "up"    }))
@@ -470,22 +471,26 @@ using `hl.dsp.window.move` directly.
 Exactly one of `direction` / `workspace` / `monitor` is required.
 
 - `{ direction = "left" | "right" | "up" | "down" }` — group-aware move.
-  Within the group, reorders by one slot. At the edge, attempts a native
-  directional merge when a tiled neighbour exists on the same workspace.
   A locally locked source is always a no-op, regardless of
-  `binds.ignore_group_lock`. If native policy rejects the target, source
-  membership stays unchanged (a previously standalone target may already have
-  become a singleton during native target resolution).
-  With no neighbour, the active member of a multi-member group is ejected
-  directionally and immediately wrapped in a focused singleton group, so the
-  split survives later reconciliation and can accept newly opened windows.
-  A sole member stays unchanged.
+  `binds.ignore_group_lock`. Within an unlocked group, `left` and `right` reorder
+  the active tab by one slot when possible. Otherwise, hyprdeck checks for a
+  tiled window in the requested direction on the same workspace. If it finds
+  one, it asks Hyprland to transfer the tab in that direction. Hyprland selects
+  the target. On success, **only the active tab joins the target group**; the
+  other tabs stay in their original group. If native policy rejects the target,
+  source membership stays unchanged (a previously standalone target may already
+  have become a singleton during native target resolution).
+  If the local check finds no candidate, the active member of a multi-member
+  group is ejected in that direction and immediately wrapped in a focused
+  singleton group. The split survives later reconciliation, and the new group
+  can accept newly opened windows. A sole member stays unchanged.
 - `{ workspace = sel, follow? = bool }` — directly remove the active member
   from its group, then `hl.dsp.window.move` it to `sel`. `sel` is run through
   hyprsplit translation when hyprsplit is loaded. This explicit cross-target
   detach ignores local/global group locks and does not emit Hyprland's
   `moveoutofgroup` IPC event. If removal cannot be confirmed, the destination
-  move is aborted.
+  move is aborted. If the move creates a workspace, another Lua handler can
+  reattach the window after this check. Hyprland can then move the whole group.
 - `{ monitor = sel, follow? = bool }` — apply the same validated direct detach,
   then `hl.dsp.window.move` to `sel`.
 

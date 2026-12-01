@@ -205,11 +205,11 @@ end
 ---leftmost group. Wrapping the ejected window in a singleton makes the user's
 ---explicit split part of native group topology, with no persistent ownership map.
 ---
----The direction is passed as `out_of_group = direction`, not discarded as the
----boolean form used by ordinary workspace/monitor ejection. Hyprland uses that
----direction to supply a requested-side focal point to the layout. Layouts that
----consume focal points can honor the side; master/monocle/scrolling may choose
----their own placement, so direction is a hint rather than a geometry guarantee.
+---Workspace/monitor moves use `HL.Group:remove`, which takes a window or index
+---but no direction. For a split, `out_of_group = direction` gives the layout a
+---focal point on the requested side; `out_of_group = true` loses that hint.
+---Layouts that consume focal points can honor the side; master/monocle/scrolling
+---may choose their own placement, so direction is not a geometry guarantee.
 ---
 ---Explicit focus restoration runs only after the singleton exists. Focusing the
 ---intermediate standalone from Lua would add another visibility/configure cycle
