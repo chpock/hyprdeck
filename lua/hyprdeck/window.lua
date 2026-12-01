@@ -30,9 +30,9 @@ end
 ---nor fullscreen.
 ---
 ---Floating windows (dialogs, popups, scratchpads, pinned overlays) live
----outside the tiling layout, so they must not be grouped. Fullscreen
----windows occupy the entire monitor and ignore the tiling tree.
----`fullscreen` is an integer enum: 0 = none, >0 = some fullscreen mode.
+---outside the tiling layout, so they must not be grouped. Use the window's
+---internal mode (0 = none, 1 = maximized, 2 = fullscreen), not its geometry:
+---a scrolling column can move out of view without leaving that mode.
 ---@param w HL.Window|nil
 ---@return boolean
 function M.is_tiled(w)

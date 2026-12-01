@@ -158,7 +158,10 @@ flush = function()
                 local ws = workspace.resolve(key)
                 if ws == nil then
                     log.trace("coordinator.flush: dropping unmanaged workspace key=%s", tostring(key))
-                elseif not fullscreen.workspace_is_frozen(ws) then
+                else
+                    -- regroup_workspace checks the freeze at entry. Repeating it
+                    -- here would scan scrolling windows twice without guarding
+                    -- against callbacks that run later inside Group:add.
                     regroup.regroup_workspace(ws)
                 end
             end

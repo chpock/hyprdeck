@@ -35,11 +35,14 @@ An unclassified native rejection, including global group lock, is not bypassed
 with a forced singleton; that orphan remains untouched until a later settled
 batch can retry. This preserves an explicit lock instead of manufacturing a new
 group behind it.
-Floating and fullscreen windows are left alone, and a workspace that contains a
-fullscreen window is "frozen" — hyprdeck won't touch its groups until the window
-leaves fullscreen. A grouped window keeps its membership and tab position while
-fullscreen; a standalone fullscreen window is considered for grouping only after
-it returns to tiled state.
+
+Hyprdeck skips floating windows. Before grouping tiles on an ordinary workspace,
+it checks whether any window there is maximized or fullscreen in Hyprland. If so,
+it leaves existing tabs in place and standalone windows ungrouped. On the
+`scrolling` layout, scrolling that window's column out of view does not end the
+freeze. Grouping can resume when no window there remains in either mode. This
+check does not block explicit focus or move commands, or Hyprland's native
+`group.auto_group` when a new window opens.
 
 Automatic reconciliation and fullscreen close-cascade repair intentionally skip
 special workspaces. This ownership boundary does **not** disable explicit

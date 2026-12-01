@@ -1,7 +1,7 @@
 -- hyprdeck.fullscreen — fullscreen freeze and close-cascade reducer.
 --
--- Hyprland v0.56 exposes stable window ids, complete group membership, and a
--- FullscreenController-backed workspace.has_fullscreen property. That lets this
+-- Hyprland v0.56 exposes stable window ids, complete group membership, and
+-- FullscreenController-backed state on both workspaces and windows. That lets this
 -- module keep only primitive causal records instead of mirroring compositor
 -- fullscreen state or retaining HL userdata. A close record captures the group
 -- before Hyprland removes its source; a later matching fullscreen event can then
@@ -59,15 +59,28 @@ function M.mark_settled(key)
 end
 
 ---Return whether regrouping must leave this workspace untouched.
----Hyprland v0.56's native property is the settled source of truth; the extra
----unsettled bit covers the transaction window where native state is changing.
+---The unsettled bit covers a temporary zero inside a native transaction;
+---once settled, use the compositor's live fullscreen state.
 ---@param ws HL.Workspace|nil
 ---@return boolean
 function M.workspace_is_frozen(ws)
     if ws == nil then return false end
     if ws.has_fullscreen then return true end
     local key = workspace.key(ws)
-    return key ~= nil and unsettled_workspaces[key] == true
+    if key == nil then return false end
+    if unsettled_workspaces[key] then return true end
+
+    -- has_fullscreen only counts windows covering the viewport. On scrolling,
+    -- moving a column out of view does not clear its window's internal mode.
+    -- Check all mapped windows: tiled candidates can include a groupmate but
+    -- omit the current tab whose mode Group:add can pass to a new member.
+    if ws.tiled_layout == "scrolling" then
+        for _, w in ipairs(hl.get_workspace_windows(ws)) do
+            local mode = w.fullscreen
+            if mode == 1 or mode == 2 then return true end
+        end
+    end
+    return false
 end
 
 ---Capture a grouped fullscreen source at window.close time. Hyprland computes

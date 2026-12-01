@@ -18,6 +18,10 @@ and refer to hyprdeck, not Hyprland.
   different unnumbered workspace while hyprdeck is detaching it.
 - On Hyprland 0.57.0, hyprdeck now finds the surviving tab by its hexadecimal
   window ID when clearing fullscreen inherited from a closing tab in the same group.
+- On the `scrolling` layout, hyprdeck no longer resumes automatic grouping when
+  a maximized or fullscreen column scrolls out of view. Previously, Hyprland
+  could transfer the mode from the group's current tab to a window hyprdeck
+  added to that group.
 
 ## 0.1.0 - 2026-12-01
 
