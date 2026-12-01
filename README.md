@@ -53,6 +53,9 @@ Production events are reconciled after their compositor transaction settles,
 not from inside the event callback. This matters when a fullscreen window is
 closing: it prevents an already-closing standalone window from being inserted
 into a group and becoming an artificial `nextInGroup` fullscreen successor.
+When Hyprland passes fullscreen to the next tab in the same group, hyprdeck
+checks that the tab is still grouped on the same workspace and still in the
+inherited mode before clearing it. It leaves ambiguous transitions alone.
 
 On top of that, hyprdeck ships replacements for Hyprland's `focus` and
 `window.move` dispatchers. They behave like the originals everywhere
@@ -77,8 +80,6 @@ except in three cases that are otherwise painful to script:
 ## Requirements
 
 - Hyprland `>= v0.56.0` (stable window selectors and group/fullscreen API).
-  On Hyprland `0.57.0`, a tab that inherits fullscreen when another tab closes
-  can remain fullscreen. See the [changelog](./CHANGELOG.md) for details.
 
 ## Installation
 

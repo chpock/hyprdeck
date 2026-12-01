@@ -94,8 +94,8 @@ function M.ensure_first_window_is_group(w)
 end
 
 ---@class hyprdeck.RegroupRestoreState
----@field original_current_id integer|nil Stable identity of target.current before additions.
----@field active_id integer|nil Stable identity of the active tile when it can join the target.
+---@field original_current_id hyprdeck.StableWindowId|nil Stable identity of target.current before additions.
+---@field active_id hyprdeck.StableWindowId|nil Stable identity of the active tile when it can join the target.
 
 ---Find the leftmost existing group whose exposed local policy accepts additions.
 ---
@@ -299,7 +299,7 @@ end
 ---that a previously standalone active window really joined before it is chosen
 ---as the preferred tab.
 ---@param target_group HL.Group
----@param stable_id integer|nil
+---@param stable_id hyprdeck.StableWindowId|nil
 ---@return HL.Window|nil member
 ---@return integer|nil index
 local function find_group_member(target_group, stable_id)
@@ -327,7 +327,7 @@ end
 ---@param target_group HL.Group
 ---@param member HL.Window
 ---@param index integer
----@param stable_id integer
+---@param stable_id hyprdeck.StableWindowId
 ---@param ws HL.Workspace
 ---@return boolean
 local function activate_group_member(target_group, member, index, stable_id, ws)
@@ -386,7 +386,7 @@ end
 ---when no live focused window exists after current restoration.
 ---@param ws HL.Workspace
 ---@param member HL.Window
----@param stable_id integer
+---@param stable_id hyprdeck.StableWindowId
 local function restore_member_focus(ws, member, stable_id)
     local active = hl.get_active_window()
     if window.is_alive(active) then

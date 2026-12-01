@@ -16,17 +16,17 @@ local workspace = require("hyprdeck.workspace")
 local M = {}
 
 ---@class hyprdeck.CloseRecord
----@field source_id integer
+---@field source_id hyprdeck.StableWindowId
 ---@field mode integer
 ---@field handler "default"|"scrolling"
----@field expected_candidate_id integer
+---@field expected_candidate_id hyprdeck.StableWindowId
 ---@field source_exited boolean
----@field candidate_id integer|nil
+---@field candidate_id hyprdeck.StableWindowId|nil
 ---@field ambiguous boolean
 
 ---Close records are keyed by workspace and source stable id. A single global
 ---pending workspace cannot represent independent closes on multiple monitors.
----@type table<hyprdeck.WorkspaceKey, table<integer, hyprdeck.CloseRecord>>
+---@type table<hyprdeck.WorkspaceKey, table<hyprdeck.StableWindowId, hyprdeck.CloseRecord>>
 local close_records = {}
 
 ---An unsettled workspace remains frozen even when native fullscreen is already
@@ -266,10 +266,9 @@ function M.repair_close_cascades(key)
 
             -- stableid: is available in Hyprland v0.56 and avoids both address
             -- reuse and retaining a candidate userdata across the timer boundary.
-            -- Its suffix is parsed as hexadecimal by Hyprland; decimal tostring
-            -- would silently resolve the wrong window once an id contains 10-15.
-            local candidate = hl.get_window(string.format(
-                "stableid:%x", record.candidate_id))
+            -- Only the lookup needs a selector; keep the ID in its native form
+            -- so the live identity check below compares it with the event snapshot.
+            local candidate = window.from_stable_id(record.candidate_id)
             local candidate_alive = window.is_alive(candidate)
             local candidate_workspace = nil
             local candidate_grouped = nil

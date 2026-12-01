@@ -19,7 +19,7 @@ local M = {}
 ---There is intentionally no legacy `window.grouped` fallback because hyprdeck
 ---now requires the authoritative v0.56 HL.Group API.
 ---@param w HL.Window
----@return integer|nil
+---@return hyprdeck.StableWindowId|nil
 function M.next_in_group_id(w)
     if w.group == nil then
         return nil

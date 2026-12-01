@@ -7,6 +7,25 @@ local utils = require("hyprdeck.utils")
 
 local M = {}
 
+-- COMPAT(Hyprland 0.56.x): stable_id is an integer; narrow the alias to string
+-- when 0.56 support ends.
+---@alias hyprdeck.StableWindowId string|integer
+
+---Find a window by its captured HL.Window.stable_id. Hyprland matches the
+---selector suffix against lowercase hexadecimal text without a 0x prefix.
+---Since 0.57 the ID is already that text: %x reads all-digit strings as
+---decimal and can reject IDs containing hex letters.
+---@param id hyprdeck.StableWindowId
+---@return HL.Window|nil
+function M.from_stable_id(id)
+    -- COMPAT(Hyprland 0.56.x): format the integer as hex, not decimal tostring;
+    -- remove this conversion when 0.56 support ends.
+    if type(id) == "number" then
+        id = string.format("%x", id)
+    end
+    return hl.get_window("stableid:" .. id)
+end
+
 ---Return true if `w` is a tile candidate — exists and is neither floating
 ---nor fullscreen.
 ---

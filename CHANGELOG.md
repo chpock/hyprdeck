@@ -16,6 +16,8 @@ and refer to hyprdeck, not Hyprland.
   the moved group.
 - Workspace and monitor moves now abort if another callback moves the tab to a
   different unnumbered workspace while hyprdeck is detaching it.
+- On Hyprland 0.57.0, hyprdeck now finds the surviving tab by its hexadecimal
+  window ID when clearing fullscreen inherited from a closing tab in the same group.
 
 ## 0.1.0 - 2026-12-01
 
