@@ -13,29 +13,39 @@ changing semantics.
   embedded Lua state, where the `hl.*` global is injected by the
   compositor. `lua lua/hyprdeck.lua` will crash on the first `hl.on(...)`.
 
-## Verification, such as it is
+## Verification
 
-- **Syntax / type check (closest thing to a test):**
-  `lua-language-server --check .` — uses `.luarc.json`, which declares the
-  Hyprland-injected `hl` global and points at the API stubs at
-  `/usr/share/hypr/stubs/hl.meta.lua`. Grep that stub file when you need
-  the real shape of an `hl.*` call (events, dispatchers, getters).
-- For behavioural checks on the running compositor, follow the rules below.
+- **Behaviour:** Use only the operator's currently running Hyprland session,
+  subject to the safety rules below. Never download, build or install any
+  version of Hyprland, or unpack a cached release for testing. Do not set up
+  an isolated Hyprland environment or launch a second instance, even a nested
+  or headless copy of the current version.
+- **Other versions, including older releases:** Static code review is sufficient.
+  Trace the changed plugin code and, if needed, compare it with locally available
+  Hyprland source or API declarations for that version. Do not execute anything
+  against that version, including probes, mocks or version-specific type checks.
+  State why the code should work, or what the available source leaves uncertain.
+- **Syntax / type check for the current API:** `lua-language-server --check .`
+  uses `.luarc.json` and the installed API stubs at
+  `/usr/share/hypr/stubs/hl.meta.lua`.
 
 ## Live compositor safety
 
 - Except for logs, read-only `hyprctl` queries need no confirmation. Examples
   include `version`, `getoption`, `clients`, `activewindow`, `workspaces`,
   `monitors`, `devices`, and `systeminfo`.
-- **The agent may change live compositor state only with explicit operator
-  confirmation.** For a behavioural check, propose the exact commands, their
-  targets and their expected effects on the desktop. One confirmation covers
-  the listed sequence; a direct request to run those exact actions also counts.
-  Ask again if an action or target changes. Without confirmation, leave the
-  state-changing steps to the operator.
-- This applies regardless of tool: starting a test window, showing or hiding a
-  workspace, or using `hyprctl dispatch`, `eval` or `keyword` to change windows,
-  groups, layouts, devices, outputs, processes or runtime settings.
+- **Keep the operator's desktop undisturbed throughout setup, the check and
+  cleanup.** Leave all pre-existing windows untouched, including indirectly
+  through group or workspace operations. If a check needs to act on a window,
+  use only disposable windows created for that check on a test-only workspace.
+  Do not steal focus, move the operator's cursor, switch their visible workspace
+  or rearrange their layout, even temporarily. Skip a destructive or disruptive
+  check rather than performing it and restoring the desktop afterwards.
+- **Even a non-disruptive state change requires explicit operator confirmation,**
+  regardless of tool. Propose the exact commands, targets and expected effects,
+  including setup and cleanup. One confirmation covers that sequence; a direct
+  request for those exact actions also counts. Ask again if an action or target
+  changes. Confirmation does not waive the safety limits above.
 - **Never force a config reload (`hyprctl reload`).** Source changes refresh
   automatically; forcing a reload can disrupt the operator's working session.
 - **Read Hyprland's live logs only with explicit operator permission.** This
