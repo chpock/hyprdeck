@@ -21,6 +21,7 @@
 local log = require("hyprdeck.log")
 local utils = require("hyprdeck.utils")
 local window = require("hyprdeck.window")
+local workspace = require("hyprdeck.workspace")
 local fullscreen = require("hyprdeck.fullscreen")
 local hyprsplit = require("hyprdeck.hyprsplit")
 local coordinator = require("hyprdeck.coordinator")
@@ -44,30 +45,32 @@ function M.subscribe()
             return
         end
 
+        local ws = w.workspace
         log.debug("EVENT window.open: %s", utils.describe_window(w))
         log.debug("  state: ws=%s floating=%s fullscreen=%s mapped=%s grouped=%s",
-            tostring(w.workspace and w.workspace.id),
+            workspace.label(ws),
             tostring(w.floating),
             tostring(w.fullscreen),
             tostring(w.mapped),
             tostring(window.is_grouped(w)))
 
-        local ws = w.workspace
-        if ws ~= nil and not ws.special then
+        local key = workspace.key(ws)
+        if key ~= nil then
             -- Even a non-fullscreen open can trigger group.auto_group and emit
             -- nested events. Queueing avoids reconciling its half-built target.
-            coordinator.request(ws.id, "window.open")
+            coordinator.request(key, "window.open")
         end
     end)
 
     hl.on("workspace.active", function(ws)
-        log.debug("EVENT workspace.active: ws=%s", tostring(ws and ws.id))
         if ws == nil then ws = hl.get_active_workspace() end
-        if ws == nil or ws.special then return end
+        log.debug("EVENT workspace.active: ws=%s", workspace.label(ws))
+        local key = workspace.key(ws)
+        if key == nil then return end
 
         -- Workspace activation can occur inside a focus dispatcher. Deferring
         -- prevents the activation transaction from observing our group edits.
-        coordinator.request(ws.id, "workspace.active")
+        coordinator.request(key, "workspace.active")
     end)
 
     hl.on("config.reloaded", function()
@@ -94,7 +97,7 @@ function M.subscribe()
         reload_pending = false
         log.info("Property refresh completed, queueing tab-group reconciliation")
 
-        -- The callback still runs inside PropRefresher, so it only queues ids;
+        -- The callback still runs inside PropRefresher, so it only queues keys;
         -- coordinator performs all group mutations on the following timer tick.
         coordinator.request_all("config.props_refreshed")
     end)
@@ -105,17 +108,18 @@ function M.subscribe()
             return
         end
 
+        local ws = w.workspace
         log.debug("EVENT window.fullscreen: %s, fullscreen now = %s",
             utils.describe_window(w), tostring(w.fullscreen))
         log.debug("  state: ws=%s grouped=%s floating=%s client=%s handler=%s",
-            tostring(w.workspace and w.workspace.id),
+            workspace.label(ws),
             tostring(window.is_grouped(w)),
             tostring(w.floating),
             tostring(w.fullscreen_client),
             tostring(w.fullscreen_handler))
 
-        local ws = w.workspace
-        if ws == nil or ws.special then
+        local key = workspace.key(ws)
+        if key == nil then
             -- Event diagnostics may observe a scratchpad, but production reducers
             -- and the coordinator own no automatic effects there. Explicit
             -- hyd.dsp.* calls remain user-operated and are deliberately unaffected.
@@ -124,8 +128,8 @@ function M.subscribe()
 
         -- The reducer only records causal evidence here. Performing the unset
         -- synchronously would be another mutation inside FullscreenController.
-        fullscreen.note_fullscreen(w)
-        coordinator.request(ws.id, "window.fullscreen")
+        fullscreen.note_fullscreen(w, key)
+        coordinator.request(key, "window.fullscreen")
     end)
 
     hl.on("window.close", function(w)
@@ -134,23 +138,24 @@ function M.subscribe()
             return
         end
 
+        local ws = w.workspace
         log.debug("EVENT window.close: %s", utils.describe_window(w))
         log.debug("  state at close: ws=%s floating=%s fullscreen=%s grouped=%s client=%s handler=%s",
-            tostring(w.workspace and w.workspace.id),
+            workspace.label(ws),
             tostring(w.floating),
             tostring(w.fullscreen),
             tostring(window.is_grouped(w)),
             tostring(w.fullscreen_client),
             tostring(w.fullscreen_handler))
 
-        local ws = w.workspace
-        if ws ~= nil and not ws.special then
+        local key = workspace.key(ws)
+        if key ~= nil then
             -- Hyprland emits close before clearing fullscreen and before asking
             -- for nextInGroup. Snapshotting now preserves the only reliable
             -- causal link, while deferring all effects prevents creating a new
             -- group successor for an originally standalone closing window.
-            fullscreen.note_close(w)
-            coordinator.request(ws.id, "window.close")
+            fullscreen.note_close(w, key)
+            coordinator.request(key, "window.close")
         end
     end)
 

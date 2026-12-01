@@ -20,34 +20,29 @@ changing semantics.
   Hyprland-injected `hl` global and points at the API stubs at
   `/usr/share/hypr/stubs/hl.meta.lua`. Grep that stub file when you need
   the real shape of an `hl.*` call (events, dispatchers, getters).
-- **Behavioural verification that mutates compositor state is user-operated.**
-  Source changes are refreshed automatically in the user's running compositor.
-  Describe the exact actions and expected results to the user; read-only live
-  queries remain available for investigating the resulting environment.
+- For behavioural checks on the running compositor, follow the rules below.
 
-## Live compositor safety (absolute)
+## Live compositor safety
 
-- Read-only `hyprctl` queries are allowed when they are useful for investigating
-  the environment. Examples include `version`, `getoption`, `clients`,
-  `activewindow`, `workspaces`, `monitors`, `devices`, and `systeminfo`.
-- **Never execute `hyprctl reload`**. Source changes refresh automatically, and
-  forcing a reload can disrupt the user's working compositor session.
-- **Never execute state-changing `hyprctl` operations** unless the user
-  explicitly requests that exact operation. This includes `eval`, `keyword`,
-  `dispatch`, runtime configuration changes, and commands that move, resize,
-  focus, close, create, or otherwise alter windows, workspaces, groups, layouts,
-  devices, outputs, or processes.
-- **Never read Hyprland's live logs or journal**, including instance log files
-  under `/run/user/`, unless the user explicitly provides an excerpt for
-  analysis. Do not start log followers or captures.
-- **Never mutate the live desktop**: do not change runtime configuration,
-  options, windows, workspaces, groups, layouts, processes, or compositor state.
-  This is the user's working session and disruption can terminate both the user
-  and the agent environment.
-- When behavioural verification requires mutation, give the user the minimal
-  commands or manual steps and expected results, then wait for the user's
-  report. Static inspection, repository-local syntax checks, and read-only live
-  queries remain agent-operated.
+- Except for logs, read-only `hyprctl` queries need no confirmation. Examples
+  include `version`, `getoption`, `clients`, `activewindow`, `workspaces`,
+  `monitors`, `devices`, and `systeminfo`.
+- **The agent may change live compositor state only with explicit operator
+  confirmation.** For a behavioural check, propose the exact commands, their
+  targets and their expected effects on the desktop. One confirmation covers
+  the listed sequence; a direct request to run those exact actions also counts.
+  Ask again if an action or target changes. Without confirmation, leave the
+  state-changing steps to the operator.
+- This applies regardless of tool: starting a test window, showing or hiding a
+  workspace, or using `hyprctl dispatch`, `eval` or `keyword` to change windows,
+  groups, layouts, devices, outputs, processes or runtime settings.
+- **Never force a config reload (`hyprctl reload`).** Source changes refresh
+  automatically; forcing a reload can disrupt the operator's working session.
+- **Read Hyprland's live logs only with explicit operator permission.** This
+  includes `hyprctl rollinglog`, instance log files under `/run/user/`, and
+  Hyprland entries in the system journal. Stay within the approved scope.
+  Without permission, analyse only excerpts supplied by the operator. Do not
+  start log followers or captures.
 
 ## Layout & entry-point indirection
 
@@ -99,6 +94,12 @@ call `hl.on` from a module body.
   `window.is_alive(w)` — reading any field of an expired window emits an
   unavoidable "Tried to access an expired object" warning per access; the
   guard keeps it to one.
+- When adding or changing code needed only for compatibility with particular
+  Hyprland versions, mark each such site with an adjacent Lua comment:
+  `-- COMPAT(Hyprland <version or range>): <API difference>; <when to remove it>.`
+  If the code also serves current versions, identify just the legacy behavior
+  that can go. When dropping a version, search `rg -nF 'COMPAT(Hyprland ' -g '*.lua'`
+  and remove or narrow each workaround no longer needed by supported versions.
 - Non-obvious orchestration and native side effects need explanatory comments.
   Document what the block does, why its ordering and guards are required, and
   why an apparently simpler alternative would violate an invariant. Do not

@@ -15,6 +15,7 @@
 local log = require("hyprdeck.log")
 local utils = require("hyprdeck.utils")
 local window = require("hyprdeck.window")
+local workspace = require("hyprdeck.workspace")
 
 local M = {}
 
@@ -40,7 +41,7 @@ local function trace_window_state(w)
             .. "fullscreen=%s client=%s handler=%s pinned=%s "
             .. "pin_fullscreened=%s allowed_over_fullscreen=%s",
         tostring(w.stable_id),
-        tostring(ws and ws.id),
+        workspace.label(ws),
         tostring(window.is_grouped(w)),
         tostring(w.floating),
         tostring(w.mapped),

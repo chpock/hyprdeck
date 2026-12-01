@@ -1,11 +1,67 @@
--- hyprdeck.workspace — workspace-level queries built on top of
--- hyprdeck.window predicates.
+-- hyprdeck.workspace — workspace addressing and tiled-window queries.
+-- Deferred work uses absolute addresses. Within one synchronous operation,
+-- compare live HL.Workspace objects instead: an address can be reused.
 
 local log = require("hyprdeck.log")
 local utils = require("hyprdeck.utils")
 local window = require("hyprdeck.window")
 
 local M = {}
+
+---@alias hyprdeck.WorkspaceKey integer|string Native ID or absolute name: selector.
+
+---Return the deferred key for an ordinary workspace, or nil if unmanaged.
+---@param ws HL.Workspace|nil
+---@return hyprdeck.WorkspaceKey|nil
+function M.key(ws)
+    if ws == nil or ws.special ~= false then return nil end
+
+    local id = ws.id
+    if id ~= nil then return id end
+
+    -- COMPAT(Hyprland 0.56.x): named workspaces return their negative ID
+    -- above; the 0.56 stubs lack this 0.57 field. Drop the cast when 0.56
+    -- support ends, but keep the numeric path for numbered workspaces.
+    ---@cast ws { addressable_name: string }
+    return "name:" .. ws.addressable_name
+end
+
+---Use the queue address in ordinary-workspace logs: this preserves full-width
+---numbers and distinguishes name:special:term from the actual special workspace.
+---Unmanaged workspaces have no queue address; show their native description.
+---@param ws HL.Workspace|nil
+---@return string
+function M.label(ws)
+    return tostring(M.key(ws) or ws)
+end
+
+---Keep numeric processing order; named workspaces follow in address order.
+---@param a hyprdeck.WorkspaceKey
+---@param b hyprdeck.WorkspaceKey
+---@return boolean
+function M.key_less(a, b)
+    if type(a) ~= type(b) then return type(a) == "number" end
+    return a < b
+end
+
+---Resolve the current ordinary occupant without creating a workspace or
+---falling back to the active one. A missing address means the work is stale.
+---@param key hyprdeck.WorkspaceKey
+---@return HL.Workspace|nil
+function M.resolve(key)
+    -- COMPAT(Hyprland 0.57.0): change_id accepts IDs above INT32_MAX, but
+    -- get_workspace rejects their decimal selectors. Remove the scan when
+    -- every supported resolver can look up the full range of assignable IDs.
+    if type(key) == "number" and key > 0x7fffffff then
+        for _, ws in ipairs(hl.get_workspaces()) do
+            if ws.id == key and not ws.special then return ws end
+        end
+    else
+        local ws = hl.get_workspace(key)
+        if ws ~= nil and not ws.special then return ws end
+    end
+    return nil
+end
 
 ---Return all tiled windows on `workspace` in Hyprland's native order (as
 ---produced by `hl.get_workspace_windows`). Floating clients and other
@@ -29,7 +85,7 @@ function M.tiled_windows(workspace)
     end
 
     log.debug("workspace.tiled_windows: ws=%s total=%d tiled=%d",
-        tostring(workspace.id), #all, #result)
+        M.label(workspace), #all, #result)
 
     return result
 end

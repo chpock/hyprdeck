@@ -223,7 +223,8 @@ function M.eject_to_singleton(w, direction)
         return false
     end
     ---@cast w HL.Window
-    if w.group == nil or w.workspace == nil then
+    local source_workspace = w.workspace
+    if w.group == nil or source_workspace == nil then
         log.warning("group.eject_to_singleton: expected a grouped workspace window")
         return false
     end
@@ -237,7 +238,6 @@ function M.eject_to_singleton(w, direction)
     end
 
     local stable_id = w.stable_id
-    local workspace_id = w.workspace.id
     log.debug("group.eject_to_singleton[%s]: ejecting %s",
         direction, utils.describe_window(w))
 
@@ -262,11 +262,7 @@ function M.eject_to_singleton(w, direction)
         return false
     end
 
-    local current_workspace = w.workspace
-    if current_workspace == nil
-        or current_workspace.id ~= workspace_id
-        or not window.is_tiled(w)
-    then
+    if w.workspace ~= source_workspace or not window.is_tiled(w) then
         -- The synchronous eject can emit callbacks. Revalidate before toggle so
         -- a moved, floating, or fullscreen object is not grouped from stale input.
         log.warning("group.eject_to_singleton: window changed state after eject, stable_id=%s",
@@ -346,7 +342,11 @@ function M.detach_for_move(w)
     end
 
     local stable_id = w.stable_id
-    local source_workspace_id = w.workspace and w.workspace.id or nil
+    local source_workspace = w.workspace
+    if source_workspace == nil then
+        log.warning("group.detach_for_move: grouped window has no workspace, stable_id=%s", tostring(stable_id))
+        return false
+    end
     log.debug("group.detach_for_move: removing stable_id=%s from source group",
         tostring(stable_id))
 
@@ -376,10 +376,7 @@ function M.detach_for_move(w)
         return false
     end
 
-    local current_workspace = w.workspace
-    if source_workspace_id ~= nil
-        and (current_workspace == nil or current_workspace.id ~= source_workspace_id)
-    then
+    if w.workspace ~= source_workspace then
         -- Group:remove itself does not change workspace. A difference therefore
         -- means reentrant code already moved the window; applying the stale user
         -- destination afterward would overwrite newer compositor state.

@@ -26,7 +26,11 @@ That happens automatically — you do not need to call anything. Hyprland's nati
 `group.auto_group` path adds an ordinary new window to the group of the focused
 window on the same workspace. If mapping leaves a standalone tile, settled
 reconciliation uses the leftmost group whose exposed policy allows additions.
-Hidden workspaces use the same fallback without first becoming visible.
+Numbered and ordinary named workspaces (such as `name:code`) use the same
+fallback, even when hidden. Changing the display name does not redirect grouping.
+If another handler moves the target group to a different workspace during an
+addition, hyprdeck neither pulls the remaining tiles after it nor switches tabs
+in the moved group.
 An unclassified native rejection, including global group lock, is not bypassed
 with a forced singleton; that orphan remains untouched until a later settled
 batch can retry. This preserves an explicit lock instead of manufacturing a new
@@ -73,8 +77,8 @@ except in three cases that are otherwise painful to script:
 ## Requirements
 
 - Hyprland `>= v0.56.0` (stable window selectors and group/fullscreen API).
-  See the [changelog](./CHANGELOG.md) for known issues on Hyprland `0.57.0`
-  with automatic grouping and fullscreen after closing a tab.
+  On Hyprland `0.57.0`, a tab that inherits fullscreen when another tab closes
+  can remain fullscreen. See the [changelog](./CHANGELOG.md) for details.
 
 ## Installation
 

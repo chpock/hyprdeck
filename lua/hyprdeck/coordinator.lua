@@ -7,10 +7,11 @@
 -- call stack has returned, then re-queries live state before it allows regrouping.
 -- This is not a general animation-completion barrier; it specifically prevents
 -- Lua from mutating the still-running transaction that emitted the event.
--- Only workspace ids and reason strings cross that boundary;
+-- Only primitive workspace keys and reason strings cross that boundary;
 -- retaining HL userdata would make the timer dereference expired C++ objects.
 
 local log = require("hyprdeck.log")
+local workspace = require("hyprdeck.workspace")
 local fullscreen = require("hyprdeck.fullscreen")
 local regroup = require("hyprdeck.regroup")
 
@@ -19,7 +20,7 @@ local M = {}
 ---@class hyprdeck.PendingWorkspace
 ---@field reasons table<string, true>
 
----@type table<integer, hyprdeck.PendingWorkspace>
+---@type table<hyprdeck.WorkspaceKey, hyprdeck.PendingWorkspace>
 local pending = {}
 
 ---@type HL.Timer|nil
@@ -64,29 +65,30 @@ local function describe_reasons(entry)
     return table.concat(reasons, ",")
 end
 
----Queue one workspace for settled reconciliation.
----@param workspace_id integer
+---Queue one ordinary workspace for settled reconciliation.
+---@param key hyprdeck.WorkspaceKey
 ---@param reason string
-function M.request(workspace_id, reason)
-    local entry = pending[workspace_id]
+function M.request(key, reason)
+    local entry = pending[key]
     if entry == nil then
         entry = { reasons = {} }
-        pending[workspace_id] = entry
+        pending[key] = entry
     end
     entry.reasons[reason] = true
 
     -- The workspace must remain frozen even if an intermediate fullscreen=0
     -- event has already changed native state. Clearing the freeze here would
     -- recreate the close-time regroup race before the timer gets to run.
-    fullscreen.mark_unsettled(workspace_id)
+    fullscreen.mark_unsettled(key)
     get_timer():set_enabled(true)
 end
 
----Queue every current workspace without retaining any workspace userdata.
+---Queue every current ordinary workspace without retaining any userdata.
 ---@param reason string
 function M.request_all(reason)
     for _, ws in ipairs(hl.get_workspaces()) do
-        M.request(ws.id, reason)
+        local key = workspace.key(ws)
+        if key ~= nil then M.request(key, reason) end
     end
 end
 
@@ -126,49 +128,37 @@ flush = function()
     pending = {}
     flushing = true
 
-    local workspace_ids = {}
-    for workspace_id in pairs(current) do
-        table.insert(workspace_ids, workspace_id)
+    local keys = {}
+    for key in pairs(current) do
+        table.insert(keys, key)
     end
-    table.sort(workspace_ids)
+    table.sort(keys, workspace.key_less)
 
-    for _, workspace_id in ipairs(workspace_ids) do
-        local entry = current[workspace_id]
+    for _, key in ipairs(keys) do
+        local entry = current[key]
         log.debug("coordinator.flush: ws=%s reasons=%s",
-            tostring(workspace_id), describe_reasons(entry))
+            tostring(key), describe_reasons(entry))
 
         local ok, err = xpcall(function()
-            local managed_workspace = hl.get_workspace(workspace_id)
-            if managed_workspace == nil or managed_workspace.special then
-                -- Event handlers already exclude special workspaces. Keep this
-                -- effect-boundary guard so a future producer cannot turn a queued
-                -- scratchpad id into automatic fullscreen or membership changes.
-                -- repair_close_cascades clears any accidental record and performs
-                -- its own identical policy check before dispatching.
-                fullscreen.repair_close_cascades(workspace_id)
-                fullscreen.mark_settled(workspace_id)
-                log.trace("coordinator.flush: dropping unmanaged workspace id=%s",
-                    tostring(workspace_id))
-                return
-            end
+            -- Repair consumes the old close records and checks the live workspace
+            -- before each unset. An unset can synchronously enqueue another event.
+            fullscreen.repair_close_cascades(key)
 
-            -- Fullscreen inheritance must be repaired before regrouping. The
-            -- unset dispatcher is synchronous and can enqueue another event.
-            fullscreen.repair_close_cascades(workspace_id)
-
-            if pending[workspace_id] ~= nil then
+            if pending[key] ~= nil then
                 -- A correction or another compositor action changed this
                 -- workspace while it was being processed. Keep it frozen until
                 -- that new batch is observed instead of using a stale snapshot.
                 log.debug("coordinator.flush: ws=%s changed during flush, deferring regroup",
-                    tostring(workspace_id))
+                    tostring(key))
             else
-                fullscreen.mark_settled(workspace_id)
+                fullscreen.mark_settled(key)
 
-                -- Resolve by primitive id only after the callback stack returned.
-                -- The workspace may legitimately have disappeared meanwhile.
-                local ws = hl.get_workspace(workspace_id)
-                if ws ~= nil and not fullscreen.workspace_is_frozen(ws) then
+                -- Resolve again after any dispatch. Do not regroup a special or
+                -- redirect a disappeared workspace's work to the active one.
+                local ws = workspace.resolve(key)
+                if ws == nil then
+                    log.trace("coordinator.flush: dropping unmanaged workspace key=%s", tostring(key))
+                elseif not fullscreen.workspace_is_frozen(ws) then
                     regroup.regroup_workspace(ws)
                 end
             end
@@ -180,11 +170,11 @@ flush = function()
             -- One malformed workspace must not leave `flushing` true or block
             -- every future batch. A reentrant request retains its freeze; with
             -- no request, native fullscreen remains the safe regrouping guard.
-            if pending[workspace_id] == nil then
-                fullscreen.mark_settled(workspace_id)
+            if pending[key] == nil then
+                fullscreen.mark_settled(key)
             end
             log.warning("coordinator.flush: ws=%s failed: %s",
-                tostring(workspace_id), err)
+                tostring(key), err)
         end
     end
 

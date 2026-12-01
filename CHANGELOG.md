@@ -6,6 +6,17 @@ and refer to hyprdeck, not Hyprland.
 
 ## Unreleased
 
+### Fixed
+
+- On Hyprland 0.57.0, hyprdeck now groups standalone tiles on ordinary named
+  workspaces. A config reload no longer skips the remaining workspaces when it
+  encounters a named or special workspace.
+- If another callback moves the target group during automatic grouping, the
+  remaining tiles stay on their workspace and hyprdeck does not switch tabs in
+  the moved group.
+- Workspace and monitor moves now abort if another callback moves the tab to a
+  different unnumbered workspace while hyprdeck is detaching it.
+
 ## 0.1.0 - 2026-12-01
 
 This first versioned snapshot records the plugin's existing behavior. Versioning

@@ -62,7 +62,7 @@ function M.ensure_first_window_is_group(w)
     end
 
     if ws.special then
-        log.debug("  ws %s is special, skipping", tostring(ws.id))
+        log.debug("  ws %s is special, skipping", workspace.label(ws))
         return
     end
 
@@ -70,7 +70,7 @@ function M.ensure_first_window_is_group(w)
         -- Native fullscreen and the reducer's unsettled state are both reasons
         -- to leave this destination for the coordinator's later live-state pass.
         log.debug("  ws %s is fullscreen or unsettled, skipping (workspace frozen)",
-            tostring(ws.id))
+            workspace.label(ws))
         return
     end
 
@@ -81,7 +81,7 @@ function M.ensure_first_window_is_group(w)
         -- the leftmost or intended primary target. This empty-destination helper
         -- must not make that larger policy decision from one dispatcher window.
         log.debug("  not the only tiled window on ws %s (count=%d), skipping",
-            tostring(ws.id), #windows)
+            workspace.label(ws), #windows)
         return
     end
 
@@ -89,7 +89,7 @@ function M.ensure_first_window_is_group(w)
     -- Calling group.toggle directly here would leave this synchronous dispatcher
     -- path weaker than the settled automatic bootstrap path.
     if not group.ensure_singleton(w) then
-        log.warning("Failed to create initial group on workspace %s", tostring(ws.id))
+        log.warning("Failed to create initial group on workspace %s", workspace.label(ws))
     end
 end
 
@@ -114,10 +114,10 @@ end
 ---The caller performs that mutation so target discovery remains a pure snapshot
 ---operation and all group creation goes through group.ensure_singleton.
 ---@param windows HL.Window[]
----@param workspace_id integer
+---@param ws HL.Workspace
 ---@return HL.Group|nil target_group
 ---@return HL.Window|nil bootstrap_anchor
-local function find_target_group(windows, workspace_id)
+local function find_target_group(windows, ws)
     local seen_groups = {}
     local bootstrap_anchor = nil
 
@@ -135,11 +135,11 @@ local function find_target_group(windows, workspace_id)
                 seen_groups[existing] = true
                 if not existing.denied and not existing.locked then
                     log.debug("regroup: ws=%s selected leftmost eligible target group",
-                        tostring(workspace_id))
+                        workspace.label(ws))
                     return existing, bootstrap_anchor
                 end
                 log.debug("regroup: ws=%s skipping target group (denied=%s locked=%s)",
-                    tostring(workspace_id), tostring(existing.denied), tostring(existing.locked))
+                    workspace.label(ws), tostring(existing.denied), tostring(existing.locked))
             end
         end
     end
@@ -160,9 +160,9 @@ end
 ---when it is a tiled member of this target or a standalone tile that may join it;
 ---focus on another group or workspace must remain outside this operation.
 ---@param target_group HL.Group
----@param workspace_id integer
+---@param ws HL.Workspace
 ---@return hyprdeck.RegroupRestoreState
-local function capture_restore_state(target_group, workspace_id)
+local function capture_restore_state(target_group, ws)
     local state = {
         original_current_id = nil,
         active_id = nil,
@@ -180,13 +180,11 @@ local function capture_restore_state(target_group, workspace_id)
     end
     ---@cast active HL.Window
 
-    local active_ws = active.workspace
     local active_group = active.group
     -- A standalone active tile is allowed here because it can become a target
     -- member later. restore_group_state will prefer it only after membership is
     -- proven; if Group:add rejects it, the original current remains the fallback.
-    if active_ws ~= nil
-        and active_ws.id == workspace_id
+    if active.workspace == ws
         and (active_group == nil or active_group == target_group)
         and window.is_tiled(active)
     then
@@ -194,6 +192,19 @@ local function capture_restore_state(target_group, workspace_id)
     end
 
     return state
+end
+
+---A group has no workspace field of its own; its current member lives on the
+---group's workspace. Read it just before an add or tab switch: an earlier native
+---add can emit window.update_rules, and a listener can move the whole target.
+---@param target_group HL.Group
+---@param ws HL.Workspace
+---@return HL.Window|nil
+local function current_on_workspace(target_group, ws)
+    local current = target_group.current
+    if current ~= nil and current.workspace == ws then return current end
+    log.debug("  target group has no current member on this workspace, skipping operation")
+    return nil
 end
 
 ---Add one live standalone tile to the exact selected target group.
@@ -211,9 +222,9 @@ end
 ---test for expected policy rejection paths that return normally.
 ---@param target_group HL.Group
 ---@param w HL.Window
----@param workspace_id integer
+---@param ws HL.Workspace
 ---@return boolean added
-local function add_orphan_to_group(target_group, w, workspace_id)
+local function add_orphan_to_group(target_group, w, ws)
     if not window.is_alive(w) then
         log.debug("  expired window in settled list, skipping")
         return false
@@ -226,15 +237,14 @@ local function add_orphan_to_group(target_group, w, workspace_id)
         return false
     end
 
-    local current_ws = w.workspace
-    -- Group:add can move a source window to the target group's workspace. Check
-    -- first so stale input cannot silently turn reconciliation into a cross-
-    -- workspace move.
-    if current_ws == nil or current_ws.id ~= workspace_id or not window.is_tiled(w) then
+    -- Group:add adopts the target's workspace. Both ends must still be local:
+    -- checking only the orphan would pull it after a target moved by a callback.
+    if w.workspace ~= ws or not window.is_tiled(w) then
         log.debug("  orphan no longer belongs to this tiled workspace: %s",
             utils.describe_window(w))
         return false
     end
+    if current_on_workspace(target_group, ws) == nil then return false end
 
     local stable_id = w.stable_id
     log.info("  adding orphan to target group: %s", utils.describe_window(w))
@@ -268,15 +278,14 @@ end
 ---synchronous callbacks. A window that moved, floated, entered fullscreen, or
 ---joined another group must not be toggled from stale batch input.
 ---@param w HL.Window
----@param workspace_id integer
+---@param ws HL.Workspace
 ---@return boolean created
-local function ensure_orphan_has_group(w, workspace_id)
+local function ensure_orphan_has_group(w, ws)
     if not window.is_alive(w) or w.group ~= nil then
         return false
     end
 
-    local current_ws = w.workspace
-    if current_ws == nil or current_ws.id ~= workspace_id or not window.is_tiled(w) then
+    if w.workspace ~= ws or not window.is_tiled(w) then
         return false
     end
 
@@ -319,17 +328,15 @@ end
 ---@param member HL.Window
 ---@param index integer
 ---@param stable_id integer
----@param workspace_id integer
+---@param ws HL.Workspace
 ---@return boolean
-local function activate_group_member(target_group, member, index, stable_id, workspace_id)
-    local current = target_group.current
-    local already_current = false
-    if window.is_alive(current) then
-        ---@cast current HL.Window
-        already_current = current.stable_id == stable_id
-    end
+local function activate_group_member(target_group, member, index, stable_id, ws)
+    -- A post-dispatch check alone is too late: it would detect the move only
+    -- after switching tabs on another workspace, possibly even a scratchpad.
+    local current = current_on_workspace(target_group, ws)
+    if current == nil then return false end
 
-    if not already_current then
+    if current.stable_id ~= stable_id then
         -- Avoid an unnecessary dispatcher call: changing to the already-current
         -- member would only create redundant visibility and event churn.
         local result = hl.dispatch(hl.dsp.group.active({
@@ -351,11 +358,9 @@ local function activate_group_member(target_group, member, index, stable_id, wor
     end
     ---@cast restored HL.Window
 
-    local restored_ws = restored.workspace
     if restored.stable_id ~= stable_id
         or restored.group ~= target_group
-        or restored_ws == nil
-        or restored_ws.id ~= workspace_id
+        or restored.workspace ~= ws
     then
         log.warning("  preferred group member was not restored stable_id=%s",
             tostring(stable_id))
@@ -435,9 +440,8 @@ end
 ---restores only the target's old current and never calls the focus dispatcher.
 ---@param target_group HL.Group
 ---@param ws HL.Workspace
----@param workspace_id integer
 ---@param state hyprdeck.RegroupRestoreState
-local function restore_group_state(target_group, ws, workspace_id, state)
+local function restore_group_state(target_group, ws, state)
     local active_member, active_index = find_group_member(target_group, state.active_id)
     local old_member, old_index = find_group_member(target_group, state.original_current_id)
     -- Prefer active only when find_group_member proved it belongs to this target.
@@ -469,7 +473,7 @@ local function restore_group_state(target_group, ws, workspace_id, state)
         preferred_member,
         preferred_index,
         preferred_id,
-        workspace_id
+        ws
     ) then
         return
     end
@@ -500,22 +504,21 @@ function M.regroup_workspace(ws)
     if ws.special then
         -- Scratchpads and other special workspaces have different visibility
         -- and lifecycle rules; normal workspace grouping policy does not apply.
-        log.debug("regroup.regroup_workspace: ws=%s is special, skipping", tostring(ws.id))
+        log.debug("regroup.regroup_workspace: ws=%s is special, skipping", workspace.label(ws))
         return
     end
     if fullscreen.workspace_is_frozen(ws) then
         -- Never trust or mutate the tiled list while fullscreen settlement is
         -- pending, even if native workspace.has_fullscreen is already false.
         log.debug("regroup.regroup_workspace: ws=%s is fullscreen or unsettled, skipping",
-            tostring(ws.id))
+            workspace.label(ws))
         return
     end
 
-    local workspace_id = ws.id
     local windows = workspace.tiled_windows(ws)
     if #windows == 0 then
         log.debug("regroup.regroup_workspace: ws=%s has no tiled windows, skipping",
-            tostring(workspace_id))
+            workspace.label(ws))
         return
     end
 
@@ -530,9 +533,9 @@ function M.regroup_workspace(ws)
         return ax < bx
     end)
     log.info("Processing workspace %s with %d tiled window(s)",
-        tostring(workspace_id), #windows)
+        workspace.label(ws), #windows)
 
-    local target_group, bootstrap_anchor = find_target_group(windows, workspace_id)
+    local target_group, bootstrap_anchor = find_target_group(windows, ws)
     if target_group == nil and bootstrap_anchor ~= nil then
         -- No existing group can accept additions. Create a new leftmost deck
         -- from an orphan instead of violating locked/denied group policy or
@@ -549,7 +552,7 @@ function M.regroup_workspace(ws)
         -- every still-valid orphan an independent native group rather than
         -- guessing another mutation from stale state.
         for _, w in ipairs(windows) do
-            ensure_orphan_has_group(w, workspace_id)
+            ensure_orphan_has_group(w, ws)
         end
         return
     end
@@ -562,17 +565,17 @@ function M.regroup_workspace(ws)
         log.info("  bootstrapped target rejects additions (denied=%s locked=%s), using singletons",
             tostring(target_group.denied), tostring(target_group.locked))
         for _, w in ipairs(windows) do
-            ensure_orphan_has_group(w, workspace_id)
+            ensure_orphan_has_group(w, ws)
         end
         return
     end
 
     -- Capture before the first add because CGroup::add changes current and can
     -- clear focus synchronously as part of its visibility update.
-    local restore_state = capture_restore_state(target_group, workspace_id)
+    local restore_state = capture_restore_state(target_group, ws)
     local added = 0
     for _, w in ipairs(windows) do
-        if add_orphan_to_group(target_group, w, workspace_id) then
+        if add_orphan_to_group(target_group, w, ws) then
             added = added + 1
         end
     end
@@ -587,7 +590,7 @@ function M.regroup_workspace(ws)
     -- this boolean result cannot distinguish that transient mutation from a
     -- normal rejection; repairing such third-party reentrancy is out of scope.
     if added > 0 then
-        restore_group_state(target_group, ws, workspace_id, restore_state)
+        restore_group_state(target_group, ws, restore_state)
     end
 end
 
@@ -602,7 +605,7 @@ function M.regroup_all_workspaces()
     for _, ws in ipairs(all) do
         if ws.special then
             log.debug("regroup.regroup_all_workspaces: skipping special ws %s",
-                tostring(ws.id))
+                workspace.label(ws))
         else
             M.regroup_workspace(ws)
         end
