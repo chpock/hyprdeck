@@ -186,6 +186,21 @@ wrong — that's a regression, not a separate task. Pure refactors,
 internal helpers, log-line tweaks, and comments do not need a README
 update.
 
+## Changelog and releases
+
+- For a user-visible change, update `Unreleased` in `CHANGELOG.md` in the same
+  change. Describe the effect on users and any migration steps. Leave purely
+  internal changes in Git history.
+- Version hyprdeck independently of Hyprland. During `0.x`, increment the patch
+  for compatible fixes. For a new feature or a breaking change, increment the
+  minor and reset the patch to zero. Keep the breaking-commit markings below;
+  `1.0.0` requires an explicit decision to stabilize the public contract.
+- At release time, move the notes under `## X.Y.Z - YYYY-MM-DD`, using the
+  release date. Keep `Unreleased` at the top and the newest release below it.
+  Place an annotated `vX.Y.Z` Git tag on the commit containing that dated entry.
+  Never move a published tag; issue a new version for a correction.
+- Preparing notes does not authorize a commit, tag, push, or publication.
+
 ## Commit messages — Conventional Commits
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for

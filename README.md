@@ -73,17 +73,26 @@ except in three cases that are otherwise painful to script:
 ## Requirements
 
 - Hyprland `>= v0.56.0` (stable window selectors and group/fullscreen API).
+  See the [changelog](./CHANGELOG.md) for known issues on Hyprland `0.57.0`
+  with automatic grouping and fullscreen after closing a tab.
 
 ## Installation
 
-Clone the repo somewhere your Lua loader can see it. The simplest spot is
-your Hyprland config directory:
+For a fresh install from the `main` branch, clone the repo into your Hyprland
+config directory:
 
 ```sh
 git clone https://github.com/chpock/hyprdeck ~/.config/hypr/hyprdeck
 ```
 
-Then in `~/.config/hypr/hyprland.lua`, require it once:
+To pin a release instead, clone its tag. For example, once the `v0.1.0` tag
+is published, use this command **instead of** the one above:
+
+```sh
+git clone --branch v0.1.0 https://github.com/chpock/hyprdeck ~/.config/hypr/hyprdeck
+```
+
+After either clone, require the plugin once in `~/.config/hypr/hyprland.lua`:
 
 ```lua
 local hyd = require("hyprdeck")
@@ -273,11 +282,10 @@ hl.config({
   },
 
   misc = {
-    -- Recommended. This prevents native fullscreen retention for ordinary
-    -- standalone successors. Hyprland still transfers fullscreen to a
-    -- grouped nextInGroup regardless of this option; after the close event
-    -- settles, hyprdeck identifies that grouped inheritance and explicitly
-    -- unsets it without removing or re-inserting any group member.
+    -- Recommended. Prevent a standalone successor from inheriting fullscreen
+    -- on close. In Hyprland 0.56.2 the next tab in the group can still inherit
+    -- fullscreen; hyprdeck clears it after the close settles without changing
+    -- group membership. In 0.57.0, false prevents that grouped transfer too.
     exit_window_retains_fullscreen = false,
   },
 })

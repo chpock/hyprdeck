@@ -1,0 +1,28 @@
+# Changelog
+
+This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Release numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+and refer to hyprdeck, not Hyprland.
+
+## Unreleased
+
+## 0.1.0 - 2026-12-01
+
+This first versioned snapshot records the plugin's existing behavior. Versioning
+it does not require any changes to keybindings or configuration.
+
+- On regular workspaces, hyprdeck groups standalone tiled windows without
+  merging existing tab groups. It skips automatic grouping on special
+  workspaces and while a workspace has a fullscreen window.
+- `hyd.dsp.focus` moves between tabs with left/right and uses spatial focus at
+  the group edge. `hyd.dsp.window.move` can reorder tabs or send one window to
+  another workspace or monitor without taking the rest of its group.
+
+### Known issues on Hyprland 0.57.0
+
+- On a named workspace without a numeric ID, hyprdeck cannot queue standalone
+  tiles for grouping. A config reload that encounters such a workspace or a
+  special workspace can also skip grouping on the remaining workspaces.
+- A tab that inherits fullscreen when another tab closes can stay fullscreen.
+  Hyprland supplies the surviving tab's stable ID as hexadecimal text, but
+  hyprdeck expects a number when looking up the tab to clear that state.
