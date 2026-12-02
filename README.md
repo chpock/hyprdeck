@@ -189,12 +189,15 @@ of the owner's group are admitted through separate native conditions.
 
 ### Debugging
 
-hyprdeck writes through Hyprland's Lua logger. Hyprland disables logging by
-default. Before collecting logs, set `disable_logs = false` in the `debug`
-table of your `hl.config({ ... })` call.
+Enable Hyprland logging in `hyprland.lua`:
 
-Hyprdeck's `log_level` controls which messages it sends to Hyprland. It does
-not enable logging.
+```lua
+hl.config({
+  debug = {
+    disable_logs = false,
+  },
+})
+```
 
 Follow Lua log messages in real time with:
 
