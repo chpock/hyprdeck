@@ -139,8 +139,9 @@ end
 ---      selector is run
 ---      through hyprsplit translation when hyprsplit is loaded so that
 ---      e.g. `workspace = "3"` resolves to the per-monitor local workspace.
----  * `{ monitor = sel, follow? = bool }`: use the same direct detach, then
----      hl.dsp.window.move with monitor selector. No translation needed.
+---  * `{ monitor = sel, follow? = bool }`: leave grouped members in place unless
+---      the monitor resolves to a different active workspace; then use the same
+---      direct detach and hl.dsp.window.move with the monitor selector.
 ---
 ---`follow` (workspace/monitor modes only) controls whether focus follows
 ---the moved window.
@@ -191,6 +192,31 @@ function M.dsp.window.move(args)
         -- Workspace / monitor mode -----------------------------------------
         if target_workspace ~= nil or target_monitor ~= nil then
             if window.is_grouped(w) then
+                if target_monitor ~= nil then
+                    -- Resolve at keypress: the monitor can be absent, or a
+                    -- relative selector can resolve to the current workspace.
+                    -- Checking after detach would leave a loose tile even when
+                    -- the native move fails or returns success without moving.
+                    local monitor = hl.get_monitor(target_monitor)
+                    if monitor ~= nil and type(target_monitor) == "userdata" then
+                        -- The lookup accepts a live object directly, but the move
+                        -- resolves that object's name as a monitor selector.
+                        monitor = hl.get_monitor(monitor.name)
+                    end
+                    local destination = monitor and monitor.active_workspace
+                    if destination == nil then
+                        log.warning("dsp.window.move: no destination workspace for monitor %s",
+                            tostring(target_monitor))
+                        return
+                    end
+                    -- Compare workspaces, not monitors: a special workspace
+                    -- can move to the same monitor's ordinary active workspace.
+                    if destination == w.workspace then
+                        return
+                    end
+                    -- The native dispatch resolves the original selector again
+                    -- after detach. This check does not make the move atomic.
+                end
                 local moving_stable_id = w.stable_id
                 log.debug("  detaching one group member before cross-target move: %s",
                     utils.describe_window(w))

@@ -28,6 +28,10 @@ and refer to hyprdeck, not Hyprland.
 - With automatic config reload enabled, Hyprland now watches `lua/hyprdeck.lua`
   when hyprdeck is loaded through the repository's `init.lua`. Existing
   installations need no changes.
+- Monitor moves no longer detach a tab when the monitor has no available
+  workspace or the tab is already on its active workspace. This includes
+  next/previous-monitor bindings on a single active monitor when the tab is
+  already on its ordinary workspace. No binding changes are needed.
 
 ## 0.1.0 - 2026-12-01
 

@@ -372,7 +372,7 @@ for i = 1, 10 do
   hl.bind(mod .. " + SHIFT + " .. key, hyd.dsp.window.move({ workspace = i, follow = true }))
 end
 
--- Send the current window to the next/previous monitor. Ejects first.
+-- Send the current window to the next/previous monitor if it would change workspaces.
 hl.bind(mod .. " + CONTROL + up",   hyd.dsp.window.move({ monitor = "+1" }))
 hl.bind(mod .. " + CONTROL + down", hyd.dsp.window.move({ monitor = "-1" }))
 ```
@@ -509,8 +509,13 @@ Exactly one of `direction` / `workspace` / `monitor` is required.
   `moveoutofgroup` IPC event. If removal cannot be confirmed, the destination
   move is aborted. If the move creates a workspace, another Lua handler can
   reattach the window after this check. Hyprland can then move the whole group.
-- `{ monitor = sel, follow? = bool }` — apply the same validated direct detach,
-  then `hl.dsp.window.move` to `sel`.
+- `{ monitor = sel, follow? = bool }` — before detaching a tab, check the
+  target monitor's active ordinary workspace. Leave the group unchanged if
+  the monitor has no available workspace or the tab is already there. This
+  includes `+1` and `-1` when there is only one active monitor and the tab is
+  already on its ordinary active workspace. Otherwise apply the same validated
+  direct detach, then call `hl.dsp.window.move` with the monitor selector.
+  Hyprland still resolves the selector at dispatch time.
 
 `follow` controls whether focus follows the moved window. When omitted,
 Hyprland's default applies.
