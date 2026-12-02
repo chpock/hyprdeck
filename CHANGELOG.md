@@ -22,6 +22,9 @@ and refer to hyprdeck, not Hyprland.
   a maximized or fullscreen column scrolls out of view. Previously, Hyprland
   could transfer the mode from the group's current tab to a window hyprdeck
   added to that group.
+- On Hyprland 0.57 and later, returning a standalone floating window to tiling
+  triggers automatic grouping on its ordinary workspace. No configuration or
+  keybinding changes are needed. Behavior on Hyprland 0.56 is unchanged.
 
 ## 0.1.0 - 2026-12-01
 

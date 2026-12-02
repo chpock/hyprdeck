@@ -3,14 +3,15 @@
 -- M.subscribe() is called ONCE from hyprdeck setup. Its handlers only capture
 -- primitive state and queue work:
 --     window.open       — queue bootstrap/regroup for the next timer tick
+--     window.update_state — queue regroup when a standalone window returns to tiling
 --     workspace.active  — queue a regroup on workspace activation
 --     config.reloaded   — reset caches/state + arm the reload latch
 --     config.props_refreshed — queue reconcile after property refresh finishes
 --     window.fullscreen — record possible inheritance + queue settlement
 --     window.close      — snapshot grouped fullscreen source before removal
 --
--- These callbacks deliberately never mutate groups or fullscreen state. They
--- execute inside Hyprland's C++ transactions, so dispatching from here can
+-- These callbacks deliberately never mutate groups or fullscreen state. Most
+-- execute inside Hyprland's C++ transactions, so dispatching from them can
 -- change what the still-running transaction sees. coordinator.lua performs all
 -- effects from a later timer tick after resolving fresh objects.
 --
@@ -66,6 +67,29 @@ function M.subscribe()
             coordinator.request(key, "window.open")
         end
     end)
+
+    -- COMPAT(Hyprland 0.56.x): window.update_state is not registered by Hyprland.
+    -- Unknown hl.on names record a config error even inside pcall. Remove the
+    -- version check when 0.56 support ends.
+    if utils.hyprland_version.at_least(0, 57, 0) then
+        hl.on("window.update_state", function(w, changes)
+            -- Hyprland reports net changes. An absent float field (such as on
+            -- pin-only updates) is not a return to tiling.
+            if changes.float ~= false or not window.is_alive(w) then return end
+            ---@cast w -nil
+
+            -- Another listener can change the window after the native snapshot.
+            -- A group can also report a float change for each of its tabs;
+            -- retiled tabs that already have a group do not need reconciliation.
+            if not w.mapped or w.floating or window.is_grouped(w) then return end
+
+            -- Even though this event is deferred by Hyprland, the coordinator
+            -- must settle any pending fullscreen repair before grouping. Pass
+            -- only the ordinary workspace key, then let it recheck live state.
+            local key = workspace.key(w.workspace)
+            if key ~= nil then coordinator.request(key, "window.update_state") end
+        end)
+    end
 
     hl.on("workspace.active", function(ws)
         if ws == nil then ws = hl.get_active_workspace() end

@@ -36,13 +36,19 @@ with a forced singleton; that orphan remains untouched until a later settled
 batch can retry. This preserves an explicit lock instead of manufacturing a new
 group behind it.
 
-Hyprdeck skips floating windows. Before grouping tiles on an ordinary workspace,
-it checks whether any window there is maximized or fullscreen in Hyprland. If so,
-it leaves existing tabs in place and standalone windows ungrouped. On the
-`scrolling` layout, scrolling that window's column out of view does not end the
-freeze. Grouping can resume when no window there remains in either mode. This
-check does not block explicit focus or move commands, or Hyprland's native
-`group.auto_group` when a new window opens.
+Hyprdeck skips floating windows. Since Hyprland 0.57, returning a standalone
+window to tiling automatically queues its ordinary workspace for grouping.
+Windows already in a group keep their membership. On Hyprland 0.56, a returned
+window can stay outside a group until another event triggers grouping on that
+workspace, such as activating it or opening another window there.
+
+Before grouping tiles on an ordinary workspace, hyprdeck checks whether any
+window there is maximized or fullscreen in Hyprland. If so, it leaves existing
+tabs in place and standalone windows ungrouped. On the `scrolling` layout,
+scrolling that window's column out of view does not end the freeze. Grouping
+can resume when no window there remains in either mode. This check does not
+block explicit focus or move commands, or Hyprland's native `group.auto_group`
+when a new window opens.
 
 Automatic reconciliation and fullscreen close-cascade repair intentionally skip
 special workspaces. This ownership boundary does **not** disable explicit

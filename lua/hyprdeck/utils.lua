@@ -1,7 +1,39 @@
--- hyprdeck.utils — pure helpers shared across the rest of the codebase.
+-- hyprdeck.utils — shared helpers for the rest of the codebase.
 -- Must not import any other hyprdeck.* module (root of the dependency graph).
+-- Requiring this module does not call into Hyprland.
 
 local M = {}
+
+---@class hyprdeck.HyprlandVersion
+---@field cached_version? { major: number, minor: number, patch: number }|false
+M.hyprland_version = {}
+
+---Return the cached release triplet, or false if the version is unrecognized.
+---@return { major: number, minor: number, patch: number }|false
+function M.hyprland_version.get_version()
+    if M.hyprland_version.cached_version == nil then
+        local a, b, c = hl.version():match("^(%d+)%.(%d+)%.(%d+)$")
+        -- The running version cannot change. Cache even an unrecognized string
+        -- and treat optional APIs as unavailable rather than retrying the parse.
+        M.hyprland_version.cached_version = a and {
+            major = tonumber(a), minor = tonumber(b), patch = tonumber(c),
+        } or false
+    end
+    return M.hyprland_version.cached_version
+end
+
+---Check the running Hyprland release against a numeric version triplet.
+---@param major integer
+---@param minor integer
+---@param patch integer
+---@return boolean
+function M.hyprland_version.at_least(major, minor, patch)
+    local version = M.hyprland_version.get_version()
+    if not version then return false end
+    if version.major ~= major then return version.major > major end
+    if version.minor ~= minor then return version.minor > minor end
+    return version.patch >= patch
+end
 
 ---Recursively merge `user` over `defaults`. Returns a NEW table; does not
 ---mutate the inputs.
