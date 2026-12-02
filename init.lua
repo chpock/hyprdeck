@@ -1,21 +1,24 @@
--- init.lua — entry point that lets `require("hyprdeck")` resolve when the
--- repository is cloned into a directory on Hyprland's Lua package path
--- (typically ~/.config/hypr/hyprdeck).
+-- init.lua — path shim for `require("hyprdeck")` through `?/init.lua`.
 --
--- Hyprland's default `package.path` includes the `?/init.lua` pattern under
--- ~/.config/hypr, so a clone at ~/.config/hypr/hyprdeck makes THIS file the
--- resolution target for `require("hyprdeck")`. The real module code lives
--- under ./lua/ to keep the repo root uncluttered; we prepend that directory
--- to `package.path` so the internal sub-requires (hyprdeck.config,
--- hyprdeck.events, ...) resolve from the same checkout.
+-- Hyprland searches for `?/init.lua` next to its main Lua config. Prepend
+-- this checkout's lua/ patterns so the main module and its submodules all
+-- resolve from the same checkout.
 
 local here = (debug.getinfo(1, "S").source:match("@(.*/)")) or "./"
-package.path = here .. "lua/?.lua;" .. here .. "lua/?/init.lua;" .. package.path
+local lua_files = here .. "lua/?.lua"
 
--- `return require("hyprdeck")` would deadlock: Lua marks "hyprdeck" as
--- in-progress in `package.loaded` before running this file, so a recursive
--- require would either get back the in-progress sentinel (Lua 5.1) or raise
--- "loop or previous error loading module" (Lua 5.2+). Loading the real entry
--- directly bypasses the guard; the returned value is then cached by require
--- itself when we return it from this file.
-return dofile(here .. "lua/hyprdeck.lua")
+-- Check only the intended location. Otherwise a missing main module could
+-- send the next require back to this shim or into another checkout. Omit the
+-- Lua source prefix so Hyprland propagates a module-not-found error instead
+-- of treating a broken checkout as a loaded module with an empty API table.
+if not package.searchpath("hyprdeck", lua_files) then
+    error("module 'hyprdeck' not found: expected lua/hyprdeck.lua in the same checkout", 0)
+end
+
+package.path = lua_files .. ";" .. here .. "lua/?/init.lua;" .. package.path
+
+-- Lua 5.5 caches the result after the loader returns. The inner require sees
+-- lua/hyprdeck.lua first, not this shim. Both calls cache the same API table
+-- under the same name. Use require rather than dofile so Hyprland's Lua file
+-- searcher registers the main module for automatic config reload.
+return (require("hyprdeck"))

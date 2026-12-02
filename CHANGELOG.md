@@ -25,6 +25,9 @@ and refer to hyprdeck, not Hyprland.
 - On Hyprland 0.57 and later, returning a standalone floating window to tiling
   triggers automatic grouping on its ordinary workspace. No configuration or
   keybinding changes are needed. Behavior on Hyprland 0.56 is unchanged.
+- With automatic config reload enabled, Hyprland now watches `lua/hyprdeck.lua`
+  when hyprdeck is loaded through the repository's `init.lua`. Existing
+  installations need no changes.
 
 ## 0.1.0 - 2026-12-01
 

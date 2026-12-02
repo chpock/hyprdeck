@@ -96,36 +96,38 @@ except in three cases that are otherwise painful to script:
 ## Installation
 
 This Git repository is the project's only distribution channel. To install from
-`main`, clone it into your Hyprland config directory:
+`main`, clone it as `hyprdeck` next to your main Hyprland Lua config file. For the
+usual config at `~/.config/hypr/hyprland.lua`:
 
 ```sh
 git clone https://github.com/chpock/hyprdeck ~/.config/hypr/hyprdeck
 ```
 
-To pin a release instead, clone its tag. For example, once the `v0.1.0` tag
-is published, use this command **instead of** the one above:
+To pin a release instead, clone its tag. For example, use this command
+**instead of** the one above to install `v0.1.0`. That tag predates fixes for
+named workspaces and inherited fullscreen on Hyprland 0.57; see the
+[known issues](CHANGELOG.md#known-issues-on-hyprland-0570).
 
 ```sh
 git clone --branch v0.1.0 https://github.com/chpock/hyprdeck ~/.config/hypr/hyprdeck
 ```
 
-After either clone, require the plugin once in `~/.config/hypr/hyprland.lua`:
+After either clone, require the plugin once in your main Hyprland Lua config:
 
 ```lua
 local hyd = require("hyprdeck")
 ```
 
-That's the whole installation. `require` runs the module's initialisation,
-which seeds defaults, subscribes the event handlers, and returns the
-public API table. There is no separate "enable" step.
+`require` applies the defaults, subscribes the event handlers, and returns the
+public API table. There is no separate "enable" step. With automatic config
+reload enabled, Hyprland watches `lua/hyprdeck.lua` and its loaded submodules
+when you install from `main`.
 
 ### Installing to a custom location (advanced)
 
-The default install above works because Hyprland's Lua loader looks for
-modules under `~/.config/hypr/` — so a clone at `~/.config/hypr/hyprdeck`
-is found by `require("hyprdeck")` automatically. If you'd rather keep the
-checkout somewhere else (a shared `~/src`, a Nix store path, etc.), you
-have two equivalent options.
+Hyprland looks for modules in the directory containing its main Lua config.
+A clone named `hyprdeck` in that directory needs no change to `package.path`.
+If you keep the checkout elsewhere, use a symlink or extend `package.path`.
 
 **Option 1: symlink.** Make the custom location reachable from the
 default place. Nothing in `hyprland.lua` has to change:
@@ -136,26 +138,26 @@ ln -s /path/to/hyprdeck ~/.config/hypr/hyprdeck
 ```
 
 **Option 2: extend `package.path`.** Tell Lua where to look, then require
-as usual. The line must come **before** the `require("hyprdeck")` call.
-Two patterns work:
+as usual. Choose one of these examples. The path must be set **before** the
+first `require("hyprdeck")` call.
+
+To load through the checkout's `init.lua`, use the **parent** of the checkout:
 
 ```lua
--- Point at the PARENT directory of the checkout. `?` is substituted with
--- the module name ("hyprdeck"), so Lua resolves it to
--- /path/to/hyprdeck/init.lua.
 package.path = "/path/to/?/init.lua;" .. package.path
-
--- Or point straight at the lua/ subdirectory inside the checkout. This
--- skips the top-level init.lua shim and loads lua/hyprdeck.lua directly.
-package.path = "/path/to/hyprdeck/lua/?.lua;" .. package.path
-
 local hyd = require("hyprdeck")
 ```
 
-A common pitfall: writing `"/path/to/hyprdeck/?/init.lua"` instead of
-`"/path/to/?/init.lua"`. The `?` expands to `hyprdeck`, so the first
-form looks for `/path/to/hyprdeck/hyprdeck/init.lua` and fails with
-`module 'hyprdeck' not found`.
+The `?` expands to `hyprdeck`, so this finds `/path/to/hyprdeck/init.lua`.
+Adding `hyprdeck` before `?/init.lua` would look for the module one directory
+level too deep.
+
+To load `lua/hyprdeck.lua` directly, use the checkout's `lua/` directory:
+
+```lua
+package.path = "/path/to/hyprdeck/lua/?.lua;" .. package.path
+local hyd = require("hyprdeck")
+```
 
 ## Configuration
 

@@ -36,8 +36,8 @@ Read [README.md](README.md) before changing behavior; it is the user-facing spec
   including setup and cleanup. One confirmation covers that sequence; a direct
   request for those exact actions also counts. Ask again if an action or target
   changes. Confirmation does not waive the safety limits above.
-- **Never force a config reload (`hyprctl reload`).** Source changes refresh
-  automatically; forcing a reload can disrupt the operator's working session.
+- **Never force a config reload (`hyprctl reload`).** Editing a watched file
+  can itself trigger a reload when automatic config reload is enabled.
 - **Read Hyprland's live logs only with explicit operator permission.** This
   includes `hyprctl rollinglog`, instance log files under `/run/user/`, and
   Hyprland entries in the system journal. Stay within the approved scope.
@@ -46,9 +46,10 @@ Read [README.md](README.md) before changing behavior; it is the user-facing spec
 
 ## Editing the plugin
 
-- Keep `init.lua` a path shim: use `dofile` to enter `lua/hyprdeck.lua` without
-  recursively requiring `hyprdeck`. Put module logic under `lua/hyprdeck/`.
-  Keep `utils.lua` independent of all other `hyprdeck.*` modules.
+- Keep `init.lua` a path shim. Load the main module through Hyprland's Lua
+  file searcher so auto-reload can watch it. Read `init.lua` before changing
+  module loading. Put implementation modules under `lua/hyprdeck/` and keep
+  `utils.lua` independent of all other `hyprdeck.*` modules.
 - Register production handlers through `events.subscribe()` once per Lua state
   at first `require`. Call `diagnostics.subscribe()` only the first time the log
   level reaches `trace` in that state. Keep `setup()` optional and idempotent.
