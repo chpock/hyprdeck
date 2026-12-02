@@ -379,9 +379,8 @@ hl.bind(mod .. " + CONTROL + down", hyd.dsp.window.move({ monitor = "-1" }))
 
 ## Optional touchpad gestures
 
-Hyprland `v0.56` accepts a Lua function as a gesture action. Hyprdeck's
-dispatcher constructors already return callable closures, so they can be passed
-directly to `hl.gesture` without a wrapper or a separate gesture subsystem:
+Hyprland 0.56 and 0.57 accept a Lua function as a gesture action. Pass the
+function returned by a hyprdeck dispatcher constructor directly to `hl.gesture`:
 
 ```lua
 local hyd = require("hyprdeck")
@@ -399,7 +398,7 @@ hl.gesture({
 })
 ```
 
-The function action runs once when the gesture ends. It uses exactly the same
+The function runs once at the end of a recognized gesture. It uses the same
 group-aware focus behavior as the keyboard bindings: a horizontal swipe selects
 the adjacent tab inside a group, then falls through to spatial focus at the group
 edge. It can therefore focus another group or monitor instead of wrapping around
@@ -410,11 +409,10 @@ more natural.
 Choose the finger count and optional `mods` for your own configuration. Hyprland
 matches the finger count and exact modifier mask, then resolves overlapping
 directions in registration order. Specific `left` and `right` gestures with the
-same fingers/modifiers can coexist. An earlier broad `horizontal` or `swipe`
-gesture (commonly used for workspace switching) can shadow a later specific
-gesture; registering the specific gesture first gives it precedence over a later
-broad one. Avoid relying on order when possible: remove the overlap or use a
-different finger count or modifier.
+same finger count and modifiers can coexist. If you register a broad `horizontal`
+or `swipe` gesture first, Hyprland rejects a later specific gesture that it would
+shadow. Register the specific gesture first to give it precedence, or avoid the
+overlap by using a different finger count or modifier.
 
 ```lua
 hl.gesture({
@@ -425,9 +423,11 @@ hl.gesture({
 })
 ```
 
-The simple function form receives no cancellation metadata and is invoked even
-for a cancelled ending. If cancellation matters, the v0.56 runtime also accepts a
-lifecycle callback table; its `finish` callback receives the end event:
+Hyprland calls a plain function even if the gesture ends in cancellation. The
+function does not receive the end event. To skip cancelled endings, replace the
+four-finger `left` binding above with this example. Hyprland rejects duplicates
+with the same finger count, direction, and modifiers. The `finish` callback
+receives the end event:
 
 ```lua
 local focus_left = hyd.dsp.focus({ direction = "left" })
@@ -445,8 +445,10 @@ hl.gesture({
 })
 ```
 
-The v0.56 Lua stub declares `action` as `string|function` even though the runtime
-accepts `{ start?, update?, finish? }`, so LuaLS may warn about this advanced form.
+The Lua stubs for Hyprland 0.56 and 0.57 declare `action` as `string|function`.
+LuaLS may warn even though both versions accept a table with `start`, `update`,
+and `finish` callbacks at runtime. You can omit any of these callbacks as long as
+you provide at least one.
 
 ## Dispatcher reference
 
