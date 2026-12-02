@@ -76,11 +76,13 @@ except in three cases that are otherwise painful to script:
 - **Group-aware horizontal move.** Inside a group, `left`/`right` reorder
   the current tab. At the edge, if a tiled window lies in that direction on
   the same workspace, hyprdeck asks Hyprland to transfer the tab. A rejected
-  target leaves source membership unchanged. If no such window exists, the
-  active member of an unlocked multi-member group is split into a focused
-  one-window group; a sole member stays unchanged. A locally locked source
-  always stays unchanged,
-  even if `binds.ignore_group_lock` would let the native dispatcher bypass it.
+  target leaves source membership unchanged. If no such window exists,
+  hyprdeck asks Hyprland to eject the active tab from a multi-member group.
+  Only after successful ejection does hyprdeck wrap the tab in a focused
+  one-window group. If the global group lock is on and `binds.ignore_group_lock`
+  is false, the tab stays in its original group. A sole member stays unchanged.
+  A locally locked source always stays unchanged, even if
+  `binds.ignore_group_lock` would let the native dispatcher bypass the lock.
 - **Detach-before-move.** Moving a window to another workspace or monitor
   directly removes only that member from its group before the destination move,
   so the receiving workspace doesn't end up with a foreign tab welded to its
@@ -489,10 +491,13 @@ Exactly one of `direction` / `workspace` / `monitor` is required.
   other tabs stay in their original group. If native policy rejects the target,
   source membership stays unchanged (a previously standalone target may already
   have become a singleton during native target resolution).
-  If the local check finds no candidate, the active member of a multi-member
-  group is ejected in that direction and immediately wrapped in a focused
-  singleton group. The split survives later reconciliation, and the new group
-  can accept newly opened windows. A sole member stays unchanged.
+  If the local check finds no candidate, hyprdeck asks Hyprland to eject the
+  active member of a multi-member group in that direction. After successful
+  ejection, hyprdeck wraps the tab in a focused singleton group. The split
+  survives later reconciliation, and the new group can accept newly opened
+  windows. If the global group lock is on and `binds.ignore_group_lock` is
+  false, Hyprland refuses the ejection and the tab stays in its original
+  group. A sole member stays unchanged.
 - `{ workspace = sel, follow? = bool }` — directly remove the active member
   from its group, then `hl.dsp.window.move` it to `sel`. `sel` is run through
   hyprsplit translation when hyprsplit is loaded. This explicit cross-target
